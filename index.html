@@ -75,7 +75,7 @@ h2 { font-size:1.1rem; margin:8px 0; }
 <script>
 const EN_JUEGO = ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"];
 // IDs de API-Football: añade o quita los que quieras
-const PRINCIPALES = new Set([140, 141, 143, 556, 142, 2, 3, 848, 525, 531, 1, 4, 5, 32, 960, 39, 40, 45, 48, 135, 137, 78, 81, 61, 66, 94, 88, 144, 203, 179]);
+const PRINCIPALES = new Set([140, 141, 143, 556, 142, 2, 3, 848, 135, 137, 39, 45, 48]);
 const LIGAS = {
   525: ["Europa", "Champions League femenina"], 531: ["Europa", "Supercopa de Europa"],
   32: ["Selecciones", "Clasificación Mundial (Europa)"], 960: ["Selecciones", "Clasificación Eurocopa"],
@@ -170,7 +170,7 @@ function pintar() {
 
 function escudo(t) {
   const i = h("img", "escudo");
-  if (typeof t.logo === "string" && t.logo.startsWith("https://media.api-sports.io/")) i.src = t.logo;
+  if (typeof t.logo === "string" && /^https:\/\/(media\.api-sports\.io|crests\.football-data\.org|upload\.wikimedia\.org)\//.test(t.logo)) i.src = t.logo;
   i.alt = ""; i.loading = "lazy";
   return i;
 }
@@ -313,7 +313,7 @@ function campo(equipos) {
 }
 
 // ---- Ligas: clasificación y resumen de cada equipo ----
-const TABLAS = [140, 141, 39, 135, 78, 61, 2]; // misma lista que LIGAS_TABLA del Worker
+const TABLAS = [140, 135, 39, 2]; // misma lista que LIGAS_TABLA del Worker
 const LOGO = (id) => `https://media.api-sports.io/football/teams/${Number(id)}.png`;
 const nombreLiga = (id) => (LIGAS[id] ? LIGAS[id].join(" · ") : "Liga " + id);
 const FIN = ["FT", "AET", "PEN"];
@@ -358,7 +358,7 @@ function vistaTabla(v, id, j) {
     t.append(cab);
     for (const e of grupo) {
       const tr = h("tr", zonaClase(e.z)), nom = h("td", "nom"), a = enlace("", "", `#/liga/${id}/equipo/${e.id}`);
-      a.append(escudo({ logo: LOGO(e.id) }), h("span", "", e.eq));
+      a.append(escudo({ logo: e.c }), h("span", "", e.eq));
       nom.append(a);
       tr.append(h("td", "", e.n), nom);
       for (const x of [e.pj, e.g, e.e, e.p, e.gf, e.gc, e.dg > 0 ? "+" + e.dg : e.dg]) tr.append(h("td", "", x));
@@ -378,7 +378,7 @@ function vistaEquipo(v, id, j, eqId) {
   const jugados = mios.filter((p) => FIN.includes(p.s));
   const resultado = (p) => { const l = p.h[0] === eqId, [a, b] = l ? p.g : [p.g[1], p.g[0]]; return a > b ? "V" : a < b ? "D" : "E"; };
   v.replaceChildren(enlace("volver", "← " + nombreLiga(id), `#/liga/${id}`));
-  const cab = h("div", "cab"), g = escudo({ logo: LOGO(eqId) });
+  const cab = h("div", "cab"), g = escudo({ logo: fila ? fila.c : mios.length ? (mios[0].h[0] === eqId ? mios[0].h[2] : mios[0].a[2]) : "" });
   g.classList.add("grande");
   const info = h("div");
   info.append(h("h2", "", nombre));
@@ -393,7 +393,7 @@ function vistaEquipo(v, id, j, eqId) {
   const fila_ = (p, texto) => {
     const local = p.h[0] === eqId, r = FIN.includes(p.s) ? resultado(p) : "";
     const card = h("div", "partido res" + (r === "V" ? " w" : r === "D" ? " l" : "")), f = h("div", "fila");
-    f.append(h("span", "hora", fecha(p)), equipo({ name: p.h[1], logo: LOGO(p.h[0]) }, true), h("span", "marcador", texto), equipo({ name: p.a[1], logo: LOGO(p.a[0]) }, false));
+    f.append(h("span", "hora", fecha(p)), equipo({ name: p.h[1], logo: p.h[2] }, true), h("span", "marcador", texto), equipo({ name: p.a[1], logo: p.a[2] }, false));
     f.children[local ? 1 : 3].style.fontWeight = 700;
     card.append(f); return card;
   };
