@@ -99,6 +99,7 @@ async function cargar() {
       return;
     }
     pintar();
+    precargar();
   } catch (e) {
     document.getElementById("estado").textContent = "No se pudieron cargar los datos (" + e.message + "). Reintenta en 1-2 minutos.";
   }
@@ -165,7 +166,26 @@ function crearPartido(f) {
   return p;
 }
 
-// ---- Detalles de un partido: 1 petición al pulsarlo (el plan gratuito no permite pedir varios a la vez) ----
+// ---- Precarga: los detalles de varios partidos con UNA sola petición al Worker ----
+async function precargar() {
+  const NO = ["NS", "TBD", "PST", "CANC", "SUSP", "ABD"];
+  const pendientes = partidos.filter((f) => {
+    const s = f.fixture.status.short;
+    if (!PRINCIPALES.has(f.league.id) || NO.includes(s)) return false;
+    const g = detalles[f.fixture.id];
+    return !g || (EN_JUEGO.includes(s) && Date.now() - g.t > 600000);
+  }).map((f) => f.fixture.id);
+
+  for (let i = 0; i < pendientes.length; i += 20) {
+    try {
+      const j = await (await fetch(`${WORKER}/detalles?ids=${pendientes.slice(i, i + 20).join("-")}`)).json();
+      for (const id in j.response || {}) detalles[id] = { d: j.response[id], t: Date.now() };
+      if (j.error) break;
+    } catch (e) { break; }
+  }
+}
+
+// ---- Detalles de un partido: si no está precargado, 1 petición al pulsarlo ----
 function errorEs(msg) {
   msg = String(msg);
   if (/rateLimit|too many/i.test(msg)) return "Has pedido muchos partidos seguidos y la API frena las peticiones por minuto. Espera un minuto y vuelve a pulsar este partido.";
@@ -176,7 +196,7 @@ function errorEs(msg) {
 async function mostrarDetalle(f, cont) {
   const guardado = detalles[f.fixture.id];
   const enJuego = EN_JUEGO.includes(f.fixture.status.short);
-  let d = guardado && !(enJuego && Date.now() - guardado.t > 120000) ? guardado.d : undefined;
+  let d = guardado && !(enJuego && Date.now() - guardado.t > 600000) ? guardado.d : undefined;
   if (d === undefined) {
     cont.textContent = "Cargando detalles…";
     try {
