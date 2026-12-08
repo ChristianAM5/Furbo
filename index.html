@@ -12,24 +12,27 @@ body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color
 main { max-width:720px; margin:0 auto; padding:12px; }
 h1 { font-size:1.3rem; margin:8px 0; }
 .barra { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
-button, input { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--mut); background:var(--card); color:var(--txt); }
-input { flex:1; min-width:0; }
-.fecha { flex:1; text-align:center; font-weight:600; }
-.estado { color:var(--mut); font-size:.8rem; margin:4px 0 12px; }
+button, input[type=search] { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--mut); background:var(--card); color:var(--txt); }
+input[type=search] { flex:1; min-width:0; }
+.fecha { flex:1; text-align:center; font-weight:600; text-transform:capitalize; }
+.estado { color:var(--mut); font-size:.8rem; margin:4px 0 12px; display:block; }
 .liga { margin:16px 0 4px; font-size:.85rem; color:var(--mut); font-weight:600; }
-.partido { background:var(--card); border-radius:8px; margin-bottom:4px; cursor:pointer; }
-.fila { display:grid; grid-template-columns:52px 1fr 54px 1fr; gap:6px; padding:10px; align-items:center; }
+.partido { background:var(--card); border-radius:8px; margin-bottom:4px; }
+.fila { display:grid; grid-template-columns:58px 1fr 54px 1fr; gap:6px; padding:10px; align-items:center; cursor:pointer; }
 .hora { font-size:.8rem; color:var(--mut); }
 .vivo .hora { color:var(--live); font-weight:700; }
+.marcador { text-align:center; font-weight:700; }
 .eq { display:flex; align-items:center; gap:6px; min-width:0; }
 .eq.local { justify-content:flex-end; text-align:right; }
 .escudo { width:20px; height:20px; object-fit:contain; flex:none; }
-.local { text-align:right; } .marcador { text-align:center; font-weight:700; }
-.detalle { padding:0 10px 10px; font-size:.85rem; display:none; }
+.detalle { padding:0 10px 12px; font-size:.85rem; display:none; }
 .abierto .detalle { display:block; }
-.equipos { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
-.detalle h3 { margin:6px 0 2px; font-size:.9rem; color:var(--acc); }
-.detalle ul { margin:0; padding-left:16px; }
+.detalle h3 { margin:12px 0 4px; font-size:.9rem; color:var(--acc); }
+.ev { padding:2px 0; } .ev.visit { text-align:right; }
+.st { display:grid; grid-template-columns:1fr 2fr 1fr; text-align:center; padding:3px 0; border-bottom:1px solid var(--bg); }
+.st b { font-weight:700; }
+.campo { width:100%; max-width:420px; display:block; margin:8px auto; }
+.supl { font-size:.8rem; color:var(--mut); margin:4px 0; }
 </style>
 </head>
 <body>
@@ -38,29 +41,44 @@ input { flex:1; min-width:0; }
   <div class="barra">
     <button id="ant">◀</button><span class="fecha" id="fecha"></span><button id="sig">▶</button>
   </div>
-  <div class="barra"><input id="filtro" type="search" placeholder="Filtrar por liga, país o equipo…"></div>
-  <label class="estado"><input type="checkbox" id="principales" checked> Solo ligas principales (si escribes en el filtro, busca en todas)</label>
+  <div class="barra"><input id="filtro" type="search" placeholder="Buscar equipo, liga o país…"></div>
+  <label class="estado"><input type="checkbox" id="principales" checked> Solo España y competiciones principales (al buscar, se mira en todas)</label>
   <div class="estado" id="estado">Cargando…</div>
   <div id="lista"></div>
 </main>
+<script src="config.js"></script>
 <script>
-// >>> Cambia esto por la URL de tu Worker de Cloudflare <<<
-const WORKER = "https://snowy-frog-44c0.alvarezmartinezchristian5.workers.dev";
-
 const EN_JUEGO = ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"];
 // IDs de API-Football: añade o quita los que quieras
-const PRINCIPALES = new Set([
-  140, 141, 143, 556, 142,      // España: LaLiga, Segunda, Copa del Rey, Supercopa, Liga F
-  2, 3, 848, 5, 4, 1,           // Champions, Europa League, Conference, Nations League, Eurocopa, Mundial
-  39, 40, 45, 48,               // Inglaterra: Premier, Championship, FA Cup, Carabao
-  135, 136, 78, 61, 88, 94,     // Serie A, Serie B, Bundesliga, Ligue 1, Eredivisie, Primeira
-  13, 11, 253, 262, 71          // Libertadores, Sudamericana, MLS, Liga MX, Brasileirão
-]);
+const PRINCIPALES = new Set([140, 141, 143, 556, 142, 2, 3, 848, 1, 4, 5, 39, 135, 78, 61]);
+const LIGAS = {
+  140: ["España", "LaLiga"], 141: ["España", "LaLiga Hypermotion"], 143: ["España", "Copa del Rey"],
+  556: ["España", "Supercopa de España"], 142: ["España", "Liga F (femenino)"],
+  2: ["Europa", "Champions League"], 3: ["Europa", "Europa League"], 848: ["Europa", "Conference League"],
+  1: ["Selecciones", "Mundial"], 4: ["Selecciones", "Eurocopa"], 5: ["Selecciones", "Liga de Naciones"],
+  39: ["Inglaterra", "Premier League"], 135: ["Italia", "Serie A"], 78: ["Alemania", "Bundesliga"], 61: ["Francia", "Ligue 1"],
+};
 const ESTADOS = { PST: "Aplazado", CANC: "Cancelado", SUSP: "Suspendido", ABD: "Abandonado", AWD: "Adjudicado", WO: "W.O.", FT: "Final", AET: "Final (prór.)", PEN: "Final (pen.)" };
+const STATS = [["Ball Possession", "Posesión"], ["Total Shots", "Tiros"], ["Shots on Goal", "Tiros a puerta"], ["Corner Kicks", "Córners"], ["Fouls", "Faltas"], ["Offsides", "Fueras de juego"], ["Yellow Cards", "Tarjetas amarillas"], ["Red Cards", "Tarjetas rojas"]];
+const GB = { "gb-eng": "Inglaterra", "gb-sct": "Escocia", "gb-nir": "Irlanda del Norte", "gb-wls": "Gales" };
+const regiones = new Intl.DisplayNames(["es"], { type: "region" });
+
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const hoy = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
-let fecha = hoy(), partidos = [], alineaciones = {};
+let fecha = hoy(), partidos = [], horaDatos = "", detalles = {}, claveLote = "", tLote = 0;
 
+function cabecera(l) {
+  if (LIGAS[l.id]) return LIGAS[l.id].join(" · ");
+  let pais = "Internacional";
+  const m = (l.flag || "").match(/flags\/([a-z-]+)\.svg/);
+  if (m) { try { pais = GB[m[1]] || regiones.of(m[1].toUpperCase()); } catch (e) { pais = l.country; } }
+  return `${pais} · ${l.name}`;
+}
+function etiquetaFecha() {
+  const base = (n) => { const x = new Date(hoy() + "T12:00:00"); x.setDate(x.getDate() + n); return x.toLocaleDateString("sv-SE"); };
+  const txt = new Date(fecha + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+  return fecha === base(0) ? "Hoy · " + txt : fecha === base(-1) ? "Ayer · " + txt : fecha === base(1) ? "Mañana · " + txt : txt;
+}
 function mover(dias) {
   const d = new Date(fecha + "T12:00:00");
   d.setDate(d.getDate() + dias);
@@ -69,14 +87,19 @@ function mover(dias) {
 }
 
 async function cargar() {
-  document.getElementById("fecha").textContent = fecha === hoy() ? "Hoy" : fecha;
+  document.getElementById("fecha").textContent = etiquetaFecha();
   try {
     const r = await fetch(`${WORKER}/fixtures?date=${fecha}`);
     const j = await r.json();
     partidos = j.response || [];
-    const hora = new Date(j.cachedAt || Date.now()).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-    document.getElementById("estado").textContent = `${partidos.length} partidos · datos de las ${hora}` + (j.vieja ? " (límite diario alcanzado)" : "");
+    horaDatos = new Date(j.cachedAt || Date.now()).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    if (!partidos.length && j.error) {
+      document.getElementById("lista").replaceChildren();
+      document.getElementById("estado").textContent = "No hay datos de este día: el plan gratuito de la API solo da acceso a unos pocos días y no hay copia guardada.";
+      return;
+    }
     pintar();
+    cargarDetalles(); // sin esperar: se rellena en segundo plano
   } catch (e) {
     document.getElementById("estado").textContent = "No se pudieron cargar los datos (" + e.message + "). Reintenta en 1-2 minutos.";
   }
@@ -93,20 +116,26 @@ function pintar() {
   const q = document.getElementById("filtro").value.toLowerCase();
   const soloPrincipales = document.getElementById("principales").checked && !q;
   const grupos = {};
+  let visibles = 0;
   for (const f of partidos) {
-    const txt = `${f.league.country} ${f.league.name} ${f.teams.home.name} ${f.teams.away.name}`.toLowerCase();
+    const cab = cabecera(f.league);
+    const txt = `${cab} ${f.teams.home.name} ${f.teams.away.name}`.toLowerCase();
     if (q && !txt.includes(q)) continue;
     if (soloPrincipales && !PRINCIPALES.has(f.league.id)) continue;
-    (grupos[`${f.league.country} · ${f.league.name}`] ||= []).push(f);
+    (grupos[cab] ||= []).push(f);
+    visibles++;
   }
   const lista = document.getElementById("lista");
   lista.replaceChildren();
   const vivo = (g) => g.some((f) => EN_JUEGO.includes(f.fixture.status.short));
-  const nombres = Object.keys(grupos).sort((a, b) => vivo(grupos[b]) - vivo(grupos[a]) || a.localeCompare(b));
+  const nombres = Object.keys(grupos).sort((a, b) => vivo(grupos[b]) - vivo(grupos[a]) || a.localeCompare(b, "es"));
   for (const n of nombres) {
     lista.append(h("div", "liga", n));
     for (const f of grupos[n]) lista.append(crearPartido(f));
   }
+  document.getElementById("estado").textContent = visibles
+    ? `${visibles} partidos · datos de las ${horaDatos}`
+    : "No hay partidos principales este día. Desmarca la casilla para ver todos.";
 }
 
 function escudo(t) {
@@ -132,29 +161,116 @@ function crearPartido(f) {
   p.append(fila, detalle);
   fila.addEventListener("click", async () => {
     p.classList.toggle("abierto");
-    if (p.classList.contains("abierto") && !detalle.hasChildNodes()) await mostrarAlineaciones(f, detalle);
+    if (p.classList.contains("abierto")) await mostrarDetalle(f, detalle);
   });
   return p;
 }
 
-async function mostrarAlineaciones(f, cont) {
-  cont.textContent = "Cargando alineaciones…";
+// ---- Detalles (alineaciones, eventos, estadísticas): 1 petición para hasta 20 partidos ----
+async function cargarDetalles() {
+  const ahora = Date.now();
+  const descartados = ["CANC", "PST", "TBD", "ABD", "AWD", "WO"];
+  const rango = (f) => (EN_JUEGO.includes(f.fixture.status.short) ? 0 : f.fixture.status.short === "NS" ? 1 : 2);
+  const ids = partidos
+    .filter((f) => PRINCIPALES.has(f.league.id))
+    .filter((f) => !descartados.includes(f.fixture.status.short))
+    .filter((f) => f.fixture.status.short !== "NS" || new Date(f.fixture.date).getTime() - ahora < 90 * 60 * 1000)
+    .sort((a, b) => rango(a) - rango(b) || a.fixture.timestamp - b.fixture.timestamp)
+    .slice(0, 20).map((f) => f.fixture.id);
+  const clave = ids.join("-");
+  if (!clave || (clave === claveLote && ahora - tLote < 10 * 60 * 1000)) return;
   try {
-    const r = await fetch(`${WORKER}/lineups?fixture=${f.fixture.id}`);
-    const j = await r.json();
-    cont.replaceChildren();
-    if (!j.response || !j.response.length) { cont.textContent = j.error ? "Error de la API: " + String(j.error).slice(0, 160) : "Sin alineaciones: aún no publicadas o esta competición no las ofrece."; return; }
-    const g = h("div", "equipos");
-    for (const eq of j.response) {
-      const c = h("div");
-      c.append(h("h3", "", `${eq.team.name} (${eq.formation || "?"})`));
-      const ul = h("ul");
-      for (const x of eq.startXI) ul.append(h("li", "", `${x.player.number} ${x.player.name}`));
-      c.append(ul);
-      g.append(c);
+    const j = await (await fetch(`${WORKER}/lineups?ids=${clave}`)).json();
+    if (j.response && !Array.isArray(j.response)) { Object.assign(detalles, j.response); claveLote = clave; tLote = ahora; }
+  } catch (e) { /* si falla, se pedirá al pulsar el partido */ }
+}
+
+async function mostrarDetalle(f, cont) {
+  let d = detalles[f.fixture.id];
+  if (d === undefined) {
+    cont.textContent = "Cargando detalles…";
+    try {
+      const j = await (await fetch(`${WORKER}/lineups?ids=${f.fixture.id}`)).json();
+      if (j.error) { cont.textContent = "Error de la API: " + String(j.error).slice(0, 160); return; }
+      d = (j.response || {})[f.fixture.id] || { lineups: [], events: [], statistics: [] };
+      detalles[f.fixture.id] = d;
+    } catch (e) { cont.textContent = "No se pudieron cargar los detalles."; return; }
+  }
+  cont.replaceChildren();
+  if (d.events.length) cont.append(h("h3", "", "Goles y tarjetas"), ...eventos(f, d.events));
+  const st = estadisticas(f, d.statistics);
+  if (st) cont.append(h("h3", "", "Estadísticas"), st);
+  cont.append(h("h3", "", "Alineaciones"));
+  if (!d.lineups.length) cont.append(h("div", "supl", "Sin alineaciones: aún no publicadas o esta competición no las ofrece."));
+  else cont.append(...alineaciones(d.lineups));
+}
+
+function eventos(f, evs) {
+  const out = [];
+  for (const e of evs) {
+    let icono = "";
+    if (e.type === "Goal") icono = e.detail === "Own Goal" ? "⚽ (p.p.)" : e.detail === "Missed Penalty" ? "❌ penalti fallado" : e.detail === "Penalty" ? "⚽ (pen.)" : "⚽";
+    else if (e.type === "Card") icono = e.detail === "Yellow Card" ? "🟨" : "🟥";
+    else continue;
+    const min = e.time.elapsed + (e.time.extra ? "+" + e.time.extra : "") + "'";
+    const visit = e.team.id === f.teams.away.id;
+    out.push(h("div", "ev" + (visit ? " visit" : ""), `${min} ${icono} ${e.player.name || ""}`));
+  }
+  return out;
+}
+
+function estadisticas(f, stats) {
+  if (!stats.length) return null;
+  const buscar = (id, tipo) => { const s = stats.find((x) => x.team.id === id); const v = s && s.statistics.find((y) => y.type === tipo); return v && v.value != null ? v.value : "–"; };
+  const g = h("div");
+  for (const [tipo, nombre] of STATS) {
+    const fila = h("div", "st");
+    fila.append(h("b", "", String(buscar(f.teams.home.id, tipo))), h("span", "", nombre), h("b", "", String(buscar(f.teams.away.id, tipo))));
+    g.append(fila);
+  }
+  return g;
+}
+
+// ---- Alineaciones dibujadas en el campo ----
+function alineaciones(equipos) {
+  const out = [];
+  const conGrid = equipos.length >= 2 && equipos.every((e) => e.startXI.every((x) => x.player.grid));
+  if (conGrid) out.push(campo(equipos));
+  else for (const e of equipos) out.push(h("div", "supl", `${e.team.name} (${e.formation || "?"}): ` + e.startXI.map((x) => `${x.player.number} ${x.player.name}`).join(", ")));
+  for (const e of equipos) if (e.substitutes && e.substitutes.length) out.push(h("div", "supl", `Suplentes ${e.team.name}: ` + e.substitutes.map((x) => `${x.player.number} ${x.player.name}`).join(", ")));
+  return out;
+}
+
+function campo(equipos) {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (t, a, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; return e; };
+  const linea = { fill: "none", stroke: "#fff", "stroke-opacity": 0.6, "stroke-width": 0.4 };
+  const svg = el("svg", { viewBox: "0 0 100 150", class: "campo" });
+  svg.append(el("rect", { width: 100, height: 150, rx: 2, fill: "#2e7d32" }), el("line", { x1: 0, y1: 75, x2: 100, y2: 75, ...linea }),
+    el("circle", { cx: 50, cy: 75, r: 9, ...linea }), el("rect", { x: 25, y: 0, width: 50, height: 16, ...linea }), el("rect", { x: 25, y: 134, width: 50, height: 16, ...linea }));
+  const color = (c, d) => (/^[0-9a-f]{6}$/i.test(c || "") ? "#" + c : d);
+  equipos.slice(0, 2).forEach((eq, i) => {
+    const filas = {};
+    for (const x of eq.startXI) { const [r, c] = x.player.grid.split(":").map(Number); (filas[r] ||= []).push({ p: x.player, c }); }
+    const nr = Math.max(...Object.keys(filas).map(Number));
+    const col = eq.team.colors && eq.team.colors.player;
+    const fondo = color(col && col.primary, i ? "#c62828" : "#1565c0"), num = color(col && col.number, "#ffffff");
+    svg.append(el("text", { x: 2, y: i ? 148 : 4.2, "font-size": 3.2, fill: "#fff", "font-weight": 700 }, `${eq.team.name} ${eq.formation || ""}`));
+    for (const r in filas) {
+      const frac = nr > 1 ? (r - 1) / (nr - 1) : 0; // 0 = portero, 1 = delanteros
+      const y = i ? 140 - frac * 58 : 10 + frac * 58;
+      const fila = filas[r].sort((a, b) => a.c - b.c);
+      fila.forEach((o, k) => {
+        let x = ((k + 1) / (fila.length + 1)) * 100;
+        if (i) x = 100 - x;
+        const apellido = (o.p.name || "").split(" ").pop().slice(0, 11);
+        svg.append(el("circle", { cx: x, cy: y, r: 4.4, fill: fondo, stroke: "#fff", "stroke-width": 0.6 }),
+          el("text", { x, y: y + 1.2, "text-anchor": "middle", "font-size": 3.4, "font-weight": 700, fill: num }, String(o.p.number)),
+          el("text", { x, y: y + 8, "text-anchor": "middle", "font-size": 3, fill: "#fff", stroke: "#1b5e20", "stroke-width": 0.5, "paint-order": "stroke" }, apellido));
+      });
     }
-    cont.append(g);
-  } catch (e) { cont.textContent = "No se pudieron cargar las alineaciones."; }
+  });
+  return svg;
 }
 
 document.getElementById("ant").onclick = () => mover(-1);
@@ -162,7 +278,7 @@ document.getElementById("sig").onclick = () => mover(1);
 document.getElementById("filtro").oninput = pintar;
 document.getElementById("principales").onchange = pintar;
 cargar();
-setInterval(() => { if (fecha === hoy()) cargar(); }, 60000); // refresca la vista cada minuto (el Worker decide si pide datos nuevos)
+setInterval(() => { if (fecha === hoy()) cargar(); }, 60000); // el Worker decide si pide datos nuevos a la API
 </script>
 </body>
 </html>
