@@ -33,25 +33,56 @@ input[type=search] { flex:1; min-width:0; }
 .st b { font-weight:700; }
 .campo { width:100%; max-width:420px; display:block; margin:8px auto; }
 .supl { font-size:.8rem; color:var(--mut); margin:4px 0; }
+[hidden] { display:none !important; }
+.tabs { display:flex; gap:8px; margin-bottom:8px; }
+.tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+h2 { font-size:1.1rem; margin:8px 0; }
+.item { display:block; background:var(--card); border-radius:8px; padding:12px; margin-bottom:4px; color:inherit; text-decoration:none; font-weight:600; }
+.volver { display:inline-block; margin:6px 0; color:var(--acc); text-decoration:none; font-size:.9rem; }
+.scroll { overflow-x:auto; }
+.tabla { width:100%; border-collapse:collapse; font-size:.85rem; background:var(--card); border-radius:8px; }
+.tabla th { color:var(--mut); font-weight:600; padding:6px 4px; }
+.tabla td, .tabla th { text-align:center; }
+.tabla td { padding:6px 4px; border-top:1px solid var(--bg); }
+.tabla th:nth-child(2), .tabla td.nom { text-align:left; }
+.tabla td.nom a { color:inherit; text-decoration:none; display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.tabla td:first-child { border-left:4px solid transparent; }
+.tabla tr.cl td:first-child { border-left-color:#2563eb; } .tabla tr.el td:first-child { border-left-color:#f97316; }
+.tabla tr.co td:first-child, .tabla tr.asc td:first-child { border-left-color:var(--acc); } .tabla tr.desc td:first-child { border-left-color:var(--live); }
+.escudo.grande { width:40px; height:40px; }
+.cab { display:flex; align-items:center; gap:10px; margin:8px 0; }
+.forma span { display:inline-block; width:22px; height:22px; line-height:22px; text-align:center; border-radius:50%; color:#fff; font-size:.75rem; font-weight:700; margin-right:3px; }
+.forma .V { background:var(--acc); } .forma .E { background:var(--mut); } .forma .D { background:var(--live); }
+.res { border-left:4px solid var(--mut); } .res.w { border-left-color:var(--acc); } .res.l { border-left-color:var(--live); }
+.res .fila { cursor:default; }
 </style>
 </head>
 <body>
 <main>
   <h1>⚽ Fútbol hoy</h1>
+  <nav class="tabs"><button id="tPartidos" class="on">Partidos</button><button id="tLigas">Ligas</button></nav>
+  <section id="vPartidos">
   <div class="barra">
     <button id="ant">◀</button><span class="fecha" id="fecha"></span><button id="sig">▶</button>
   </div>
   <div class="barra"><input id="filtro" type="search" placeholder="Buscar equipo, liga o país…"></div>
-  <label class="estado"><input type="checkbox" id="principales" checked> Solo España y competiciones principales (al buscar, se mira en todas)</label>
   <div class="estado" id="estado">Cargando…</div>
   <div id="lista"></div>
+  </section>
+  <section id="vLigas" hidden></section>
 </main>
 <script src="config.js"></script>
 <script>
 const EN_JUEGO = ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"];
 // IDs de API-Football: añade o quita los que quieras
-const PRINCIPALES = new Set([140, 141, 143, 556, 142, 2, 3, 848, 1, 4, 5, 39, 135, 78, 61]);
+const PRINCIPALES = new Set([140, 141, 143, 556, 142, 2, 3, 848, 525, 531, 1, 4, 5, 32, 960, 39, 40, 45, 48, 135, 137, 78, 81, 61, 66, 94, 88, 144, 203, 179]);
 const LIGAS = {
+  525: ["Europa", "Champions League femenina"], 531: ["Europa", "Supercopa de Europa"],
+  32: ["Selecciones", "Clasificación Mundial (Europa)"], 960: ["Selecciones", "Clasificación Eurocopa"],
+  40: ["Inglaterra", "Championship"], 45: ["Inglaterra", "FA Cup"], 48: ["Inglaterra", "Carabao Cup"],
+  137: ["Italia", "Copa Italia"], 81: ["Alemania", "DFB-Pokal"], 66: ["Francia", "Copa de Francia"],
+  94: ["Portugal", "Primeira Liga"], 88: ["Países Bajos", "Eredivisie"], 144: ["Bélgica", "Pro League"],
+  203: ["Turquía", "Süper Lig"], 179: ["Escocia", "Premiership"],
   140: ["España", "LaLiga"], 141: ["España", "LaLiga Hypermotion"], 143: ["España", "Copa del Rey"],
   556: ["España", "Supercopa de España"], 142: ["España", "Liga F (femenino)"],
   2: ["Europa", "Champions League"], 3: ["Europa", "Europa League"], 848: ["Europa", "Conference League"],
@@ -114,14 +145,13 @@ function textoEstado(f) {
 
 function pintar() {
   const q = document.getElementById("filtro").value.toLowerCase();
-  const soloPrincipales = document.getElementById("principales").checked && !q;
   const grupos = {};
   let visibles = 0;
   for (const f of partidos) {
     const cab = cabecera(f.league);
     const txt = `${cab} ${f.teams.home.name} ${f.teams.away.name}`.toLowerCase();
     if (q && !txt.includes(q)) continue;
-    if (soloPrincipales && !PRINCIPALES.has(f.league.id)) continue;
+    if (!PRINCIPALES.has(f.league.id)) continue;
     (grupos[cab] ||= []).push(f);
     visibles++;
   }
@@ -135,7 +165,7 @@ function pintar() {
   }
   document.getElementById("estado").textContent = visibles
     ? `${visibles} partidos · datos de las ${horaDatos}`
-    : "No hay partidos principales este día. Desmarca la casilla para ver todos.";
+    : "No hay partidos de tus competiciones este día.";
 }
 
 function escudo(t) {
@@ -168,12 +198,11 @@ function crearPartido(f) {
 
 // ---- Precarga: los detalles de varios partidos con UNA sola petición al Worker ----
 async function precargar() {
-  const NO = ["NS", "TBD", "PST", "CANC", "SUSP", "ABD"];
   const pendientes = partidos.filter((f) => {
     const s = f.fixture.status.short;
-    if (!PRINCIPALES.has(f.league.id) || NO.includes(s)) return false;
+    if (!PRINCIPALES.has(f.league.id) || ["PST", "CANC", "SUSP", "ABD"].includes(s)) return false;
     const g = detalles[f.fixture.id];
-    return !g || (EN_JUEGO.includes(s) && Date.now() - g.t > 600000);
+    return !g || Date.now() - g.t > (EN_JUEGO.includes(s) ? 90000 : 300000);
   }).map((f) => f.fixture.id);
 
   for (let i = 0; i < pendientes.length; i += 20) {
@@ -196,7 +225,7 @@ function errorEs(msg) {
 async function mostrarDetalle(f, cont) {
   const guardado = detalles[f.fixture.id];
   const enJuego = EN_JUEGO.includes(f.fixture.status.short);
-  let d = guardado && !(enJuego && Date.now() - guardado.t > 600000) ? guardado.d : undefined;
+  let d = guardado && !(enJuego && Date.now() - guardado.t > 90000) ? guardado.d : undefined;
   if (d === undefined) {
     cont.textContent = "Cargando detalles…";
     try {
@@ -283,12 +312,108 @@ function campo(equipos) {
   return svg;
 }
 
+// ---- Ligas: clasificación y resumen de cada equipo ----
+const TABLAS = [140, 141, 39, 135, 78, 61, 2]; // misma lista que LIGAS_TABLA del Worker
+const LOGO = (id) => `https://media.api-sports.io/football/teams/${Number(id)}.png`;
+const nombreLiga = (id) => (LIGAS[id] ? LIGAS[id].join(" · ") : "Liga " + id);
+const FIN = ["FT", "AET", "PEN"];
+const ligasCache = {};
+const zonaClase = (z) => !z ? "" : /relegat/i.test(z) ? "desc" : /champions/i.test(z) ? "cl" : /europa league/i.test(z) ? "el" : /conference/i.test(z) ? "co" : /promotion/i.test(z) ? "asc" : "";
+const enlace = (cls, txt, href) => { const a = h("a", cls, txt); a.href = href; return a; };
+
+function ruta() {
+  const p = location.hash.replace(/^#\/?/, "").split("/"); // ["liga","140","equipo","541"]
+  const enLigas = p[0] === "ligas" || p[0] === "liga";
+  document.getElementById("vPartidos").hidden = enLigas;
+  document.getElementById("vLigas").hidden = !enLigas;
+  document.getElementById("tPartidos").classList.toggle("on", !enLigas);
+  document.getElementById("tLigas").classList.toggle("on", enLigas);
+  if (!enLigas) return;
+  if (p[0] === "liga" && TABLAS.includes(+p[1])) verLiga(+p[1], p[2] === "equipo" ? +p[3] : null);
+  else {
+    const v = document.getElementById("vLigas");
+    v.replaceChildren(h("h2", "", "Clasificaciones"));
+    for (const id of TABLAS) v.append(enlace("item", nombreLiga(id), `#/liga/${id}`));
+  }
+}
+
+async function verLiga(id, eqId) {
+  const v = document.getElementById("vLigas");
+  v.replaceChildren(h("div", "estado", "Cargando…"));
+  let d = ligasCache[id];
+  if (!d || Date.now() - d.t > 300000) {
+    try { d = ligasCache[id] = { j: await (await fetch(`${WORKER}/liga?id=${id}`)).json(), t: Date.now() }; }
+    catch (e) { v.replaceChildren(h("div", "estado", "No se pudo cargar la liga (" + e.message + ")")); return; }
+  }
+  if (d.j.pendiente) { v.replaceChildren(enlace("volver", "← Ligas", "#/ligas"), h("div", "estado", "Esta liga todavía no tiene datos. Se cargan solos a lo largo del día.")); return; }
+  if (eqId) vistaEquipo(v, id, d.j, eqId); else vistaTabla(v, id, d.j);
+}
+
+function vistaTabla(v, id, j) {
+  v.replaceChildren(enlace("volver", "← Ligas", "#/ligas"), h("h2", "", nombreLiga(id)));
+  for (const grupo of j.tabla) {
+    if (j.tabla.length > 1 && grupo[0] && grupo[0].grp) v.append(h("div", "liga", grupo[0].grp));
+    const t = h("table", "tabla"), cab = h("tr");
+    for (const c of ["#", "Equipo", "PJ", "G", "E", "P", "GF", "GC", "DG", "Pts"]) cab.append(h("th", "", c));
+    t.append(cab);
+    for (const e of grupo) {
+      const tr = h("tr", zonaClase(e.z)), nom = h("td", "nom"), a = enlace("", "", `#/liga/${id}/equipo/${e.id}`);
+      a.append(escudo({ logo: LOGO(e.id) }), h("span", "", e.eq));
+      nom.append(a);
+      tr.append(h("td", "", e.n), nom);
+      for (const x of [e.pj, e.g, e.e, e.p, e.gf, e.gc, e.dg > 0 ? "+" + e.dg : e.dg]) tr.append(h("td", "", x));
+      tr.append(h("td", "", e.pt));
+      tr.lastChild.style.fontWeight = 700;
+      t.append(tr);
+    }
+    const w = h("div", "scroll"); w.append(t); v.append(w);
+  }
+  v.append(h("div", "estado", "Pulsa un equipo para ver sus partidos."));
+}
+
+function vistaEquipo(v, id, j, eqId) {
+  const mios = j.partidos.filter((p) => p.h[0] === eqId || p.a[0] === eqId).sort((a, b) => new Date(a.d) - new Date(b.d));
+  const fila = j.tabla.flat().find((e) => e.id === eqId);
+  const nombre = fila ? fila.eq : mios.length ? (mios[0].h[0] === eqId ? mios[0].h[1] : mios[0].a[1]) : "Equipo";
+  const jugados = mios.filter((p) => FIN.includes(p.s));
+  const resultado = (p) => { const l = p.h[0] === eqId, [a, b] = l ? p.g : [p.g[1], p.g[0]]; return a > b ? "V" : a < b ? "D" : "E"; };
+  v.replaceChildren(enlace("volver", "← " + nombreLiga(id), `#/liga/${id}`));
+  const cab = h("div", "cab"), g = escudo({ logo: LOGO(eqId) });
+  g.classList.add("grande");
+  const info = h("div");
+  info.append(h("h2", "", nombre));
+  if (fila) info.append(h("div", "supl", `${fila.n}.º · ${fila.pt} pts · ${fila.g} G ${fila.e} E ${fila.p} P · ${fila.gf}-${fila.gc} goles`));
+  cab.append(g, info); v.append(cab);
+  if (jugados.length) {
+    const f = h("div", "forma");
+    for (const p of jugados.slice(-5)) f.append(h("span", resultado(p), resultado(p)));
+    v.append(f);
+  }
+  const fecha = (p) => new Date(p.d).toLocaleDateString("es-ES", { day: "numeric", month: "short" });
+  const fila_ = (p, texto) => {
+    const local = p.h[0] === eqId, r = FIN.includes(p.s) ? resultado(p) : "";
+    const card = h("div", "partido res" + (r === "V" ? " w" : r === "D" ? " l" : "")), f = h("div", "fila");
+    f.append(h("span", "hora", fecha(p)), equipo({ name: p.h[1], logo: LOGO(p.h[0]) }, true), h("span", "marcador", texto), equipo({ name: p.a[1], logo: LOGO(p.a[0]) }, false));
+    f.children[local ? 1 : 3].style.fontWeight = 700;
+    card.append(f); return card;
+  };
+  v.append(h("h3", "liga", "Partidos jugados"));
+  if (!jugados.length) v.append(h("div", "supl", "Aún no ha jugado."));
+  for (const p of jugados.slice().reverse()) v.append(fila_(p, `${p.g[0]} - ${p.g[1]}`));
+  const prox = mios.filter((p) => !FIN.includes(p.s));
+  if (prox.length) v.append(h("h3", "liga", "Próximos partidos"));
+  for (const p of prox) v.append(fila_(p, ESTADOS[p.s] || (EN_JUEGO.includes(p.s) ? `${p.g[0]} - ${p.g[1]}` : "vs")));
+}
+
+window.addEventListener("hashchange", ruta);
+document.getElementById("tPartidos").onclick = () => { location.hash = "#/"; };
+document.getElementById("tLigas").onclick = () => { location.hash = "#/ligas"; };
 document.getElementById("ant").onclick = () => mover(-1);
 document.getElementById("sig").onclick = () => mover(1);
 document.getElementById("filtro").oninput = pintar;
-document.getElementById("principales").onchange = pintar;
 cargar();
-setInterval(() => { if (fecha === hoy()) cargar(); }, 60000); // el Worker decide si pide datos nuevos a la API
+ruta();
+setInterval(() => { if (fecha === hoy()) cargar(); }, 120000); // el Worker decide si pide datos nuevos a la API
 </script>
 </body>
 </html>
