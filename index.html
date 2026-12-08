@@ -96,6 +96,7 @@ const regiones = new Intl.DisplayNames(["es"], { type: "region" });
 
 const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const hoy = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+const abiertos = new Set(); // partidos desplegados: se mantienen al refrescar
 let fecha = hoy(), partidos = [], horaDatos = "", detalles = {}, claveLote = "", tLote = 0;
 
 function cabecera(l) {
@@ -110,15 +111,20 @@ function etiquetaFecha() {
   const txt = new Date(fecha + "T12:00:00").toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
   return fecha === base(0) ? "Hoy · " + txt : fecha === base(-1) ? "Ayer · " + txt : fecha === base(1) ? "Mañana · " + txt : txt;
 }
+const difDias = (f) => Math.round((new Date(f + "T12:00:00") - new Date(hoy() + "T12:00:00")) / 864e5);
 function mover(dias) {
   const d = new Date(fecha + "T12:00:00");
   d.setDate(d.getDate() + dias);
-  fecha = d.toLocaleDateString("sv-SE");
+  const nueva = d.toLocaleDateString("sv-SE");
+  if (difDias(nueva) < -1 || difDias(nueva) > 1) return; // solo ayer, hoy y mañana
+  fecha = nueva;
   cargar();
 }
 
 async function cargar() {
   document.getElementById("fecha").textContent = etiquetaFecha();
+  document.getElementById("ant").disabled = difDias(fecha) <= -1;
+  document.getElementById("sig").disabled = difDias(fecha) >= 1;
   try {
     const r = await fetch(`${WORKER}/fixtures?date=${fecha}`);
     const j = await r.json();
@@ -144,6 +150,7 @@ function textoEstado(f) {
 }
 
 function pintar() {
+  const scrollY = window.scrollY;
   const q = document.getElementById("filtro").value.toLowerCase();
   const grupos = {};
   let visibles = 0;
@@ -166,6 +173,7 @@ function pintar() {
   document.getElementById("estado").textContent = visibles
     ? `${visibles} partidos · datos de las ${horaDatos}`
     : "No hay partidos de tus competiciones este día.";
+  window.scrollTo(0, scrollY);
 }
 
 function escudo(t) {
@@ -189,10 +197,12 @@ function crearPartido(f) {
   fila.append(h("span", "hora", textoEstado(f)), equipo(f.teams.home, true), h("span", "marcador", marcador), equipo(f.teams.away, false));
   const detalle = h("div", "detalle");
   p.append(fila, detalle);
+  const id = f.fixture.id;
   fila.addEventListener("click", async () => {
     p.classList.toggle("abierto");
-    if (p.classList.contains("abierto")) await mostrarDetalle(f, detalle);
+    if (p.classList.contains("abierto")) { abiertos.add(id); await mostrarDetalle(f, detalle); } else abiertos.delete(id);
   });
+  if (abiertos.has(id)) { p.classList.add("abierto"); mostrarDetalle(f, detalle); }
   return p;
 }
 
