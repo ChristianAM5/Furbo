@@ -21,6 +21,9 @@ input { flex:1; min-width:0; }
 .fila { display:grid; grid-template-columns:52px 1fr 54px 1fr; gap:6px; padding:10px; align-items:center; }
 .hora { font-size:.8rem; color:var(--mut); }
 .vivo .hora { color:var(--live); font-weight:700; }
+.eq { display:flex; align-items:center; gap:6px; min-width:0; }
+.eq.local { justify-content:flex-end; text-align:right; }
+.escudo { width:20px; height:20px; object-fit:contain; flex:none; }
 .local { text-align:right; } .marcador { text-align:center; font-weight:700; }
 .detalle { padding:0 10px 10px; font-size:.85rem; display:none; }
 .abierto .detalle { display:block; }
@@ -42,7 +45,7 @@ input { flex:1; min-width:0; }
 </main>
 <script>
 // >>> Cambia esto por la URL de tu Worker de Cloudflare <<<
-const WORKER = "https://snowy-frog-44c0.alvarezmartinezchristian5.workers.dev";
+const WORKER = "https://TU-WORKER.TU-USUARIO.workers.dev";
 
 const EN_JUEGO = ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"];
 // IDs de API-Football: añade o quita los que quieras
@@ -106,12 +109,25 @@ function pintar() {
   }
 }
 
+function escudo(t) {
+  const i = h("img", "escudo");
+  if (typeof t.logo === "string" && t.logo.startsWith("https://media.api-sports.io/")) i.src = t.logo;
+  i.alt = ""; i.loading = "lazy";
+  return i;
+}
+function equipo(t, local) {
+  const s = h("span", local ? "eq local" : "eq");
+  const n = h("span", "", t.name);
+  if (local) s.append(n, escudo(t)); else s.append(escudo(t), n);
+  return s;
+}
+
 function crearPartido(f) {
   const enJuego = EN_JUEGO.includes(f.fixture.status.short);
   const p = h("div", "partido" + (enJuego ? " vivo" : ""));
   const fila = h("div", "fila");
   const marcador = f.goals.home == null ? "–" : `${f.goals.home} - ${f.goals.away}`;
-  fila.append(h("span", "hora", textoEstado(f)), h("span", "local", f.teams.home.name), h("span", "marcador", marcador), h("span", "", f.teams.away.name));
+  fila.append(h("span", "hora", textoEstado(f)), equipo(f.teams.home, true), h("span", "marcador", marcador), equipo(f.teams.away, false));
   const detalle = h("div", "detalle");
   p.append(fila, detalle);
   fila.addEventListener("click", async () => {
@@ -127,7 +143,7 @@ async function mostrarAlineaciones(f, cont) {
     const r = await fetch(`${WORKER}/lineups?fixture=${f.fixture.id}`);
     const j = await r.json();
     cont.replaceChildren();
-    if (!j.response || !j.response.length) { cont.textContent = "Alineaciones aún no publicadas."; return; }
+    if (!j.response || !j.response.length) { cont.textContent = j.error ? "Error de la API: " + String(j.error).slice(0, 160) : "Sin alineaciones: aún no publicadas o esta competición no las ofrece."; return; }
     const g = h("div", "equipos");
     for (const eq of j.response) {
       const c = h("div");
