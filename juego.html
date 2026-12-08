@@ -10,7 +10,11 @@
 * { box-sizing:border-box; }
 body { margin:0; padding:8px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); }
 .juego { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; }
-.tablero { position:relative; flex:0 0 min(100%, 380px); }
+.col { flex:0 0 min(100%, 380px); }
+.tablero { position:relative; }
+.modos { display:flex; gap:6px; margin-bottom:6px; }
+.modos button { flex:1; background:var(--card); color:var(--txt); border:1px solid var(--mut); font-weight:600; }
+.modos button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
 canvas { display:block; width:100%; aspect-ratio:2/3; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; }
 .fin { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:rgba(15,23,42,.88); border-radius:10px; color:#fff; text-align:center; padding:16px; }
 .fin[hidden] { display:none; }
@@ -32,6 +36,8 @@ li span:first-child { color:var(--mut); }
 </head>
 <body>
 <div class="juego">
+  <div class="col">
+  <div class="modos"><button id="mEsc">⚽ Escudos</button><button id="mFot">🖼️ Fotos</button></div>
   <div class="tablero">
     <canvas id="cv"></canvas>
     <div class="fin" id="fin" hidden>
@@ -42,6 +48,7 @@ li span:first-child { color:var(--mut); }
       <div class="msg" id="msg"></div>
       <button class="sec" id="otra">Jugar otra vez</button>
     </div>
+  </div>
   </div>
   <aside>
     <h2>🏆 Ranking</h2>
@@ -71,7 +78,12 @@ engine.gravity.y = 1.1;
 const pared = (x, y, w, h) => Bodies.rectangle(x, y, w, h, { isStatic: true, friction: 0.3 });
 Composite.add(engine.world, [pared(-30, H / 2, 60, H * 2), pared(W + 30, H / 2, 60, H * 2), pared(W / 2, H + 30, W + 120, 60)]);
 
-let puntos = 0, mejor = parseInt(leeLocal("mejor")) || 0, over = false, guardado = false, inicio = 0, peligro = 0;
+let modo = leeLocal("modo") === "fotos" ? "fotos" : "escudos", fotos = null;
+// Fotos personales: images/image1.jpg (la más pequeña) ... images/image10.jpg (la más grande)
+function cargarFotos() {
+  if (!fotos) fotos = Array.from({ length: R.length }, (_, i) => { const im = new Image(); im.src = `images/image${i + 1}.jpg`; return im; });
+}
+let puntos = 0, mejor = 0, over = false, guardado = false, inicio = 0, peligro = 0;
 let actual = 0, siguiente = 0, x = W / 2, puedeSoltar = true;
 const cola = [];
 const sorteo = () => Math.floor(Math.random() * 5);
@@ -123,7 +135,7 @@ function paso(dt) {
 
 function terminar() {
   over = true;
-  if (puntos > mejor) { mejor = puntos; guardaLocal("mejor", mejor); }
+  if (puntos > mejor) { mejor = puntos; guardaLocal("mejor_" + modo, mejor); }
   $("fp").textContent = puntos;
   $("nombre").value = leeLocal("nombre");
   $("guardar").disabled = guardado = false;
@@ -139,18 +151,25 @@ function reiniciar() {
 
 // ---- Dibujo ----
 function ficha(tier, px, py, r, ang = 0) {
-  const [, abrev, color] = EQ[tier], img = imgs[tier];
-  ctx.save(); ctx.translate(px, py); ctx.rotate(ang); px = py = 0;
-  ctx.beginPath(); ctx.arc(px, py, r, 0, 7);
+  const foto = modo === "fotos", color = foto ? "#fff" : EQ[tier][2], img = foto ? fotos[tier] : imgs[tier];
+  ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+  ctx.beginPath(); ctx.arc(0, 0, r, 0, 7);
   ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
-  ctx.lineWidth = 2.5; ctx.strokeStyle = color; ctx.stroke();
   if (img.complete && img.naturalWidth) {
-    const s = r * 1.55, k = Math.min(s / img.naturalWidth, s / img.naturalHeight);
-    ctx.drawImage(img, px - img.naturalWidth * k / 2, py - img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k);
+    if (foto) { // la foto se recorta en círculo, rellenando toda la ficha
+      ctx.save(); ctx.clip();
+      const k = Math.max(2 * r / img.naturalWidth, 2 * r / img.naturalHeight);
+      ctx.drawImage(img, -img.naturalWidth * k / 2, -img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k);
+      ctx.restore();
+    } else {
+      const s = r * 1.55, k = Math.min(s / img.naturalWidth, s / img.naturalHeight);
+      ctx.drawImage(img, -img.naturalWidth * k / 2, -img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k);
+    }
   } else {
-    ctx.fillStyle = color; ctx.font = `700 ${Math.max(8, r * 0.7)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText(abrev, px, py);
+    ctx.fillStyle = foto ? "#333" : color; ctx.font = `700 ${Math.max(8, r * 0.7)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(foto ? String(tier + 1) : EQ[tier][1], 0, 0);
   }
+  ctx.lineWidth = 2.5; ctx.strokeStyle = color; ctx.stroke();
   ctx.restore();
 }
 function dibujar() {
@@ -189,7 +208,7 @@ function pintarRanking(lista, yo) {
   });
 }
 async function cargarRanking() {
-  try { pintarRanking((await (await fetch(`${WORKER}/ranking`)).json()).ranking || []); }
+  try { pintarRanking((await (await fetch(`${WORKER}/ranking?modo=${modo}`)).json()).ranking || []); }
   catch (e) { $("rkvacio").textContent = "No se pudo cargar el ranking."; }
 }
 $("guardar").onclick = async () => {
@@ -198,7 +217,7 @@ $("guardar").onclick = async () => {
   if (guardado) return;
   guardaLocal("nombre", nombre); $("guardar").disabled = true; $("msg").textContent = "Guardando…";
   try {
-    const r = await fetch(`${WORKER}/puntuacion`, { method: "POST", body: JSON.stringify({ nombre, puntos, segundos: Math.round((performance.now() - inicio) / 1000) }) });
+    const r = await fetch(`${WORKER}/puntuacion`, { method: "POST", body: JSON.stringify({ modo, nombre, puntos, segundos: Math.round((performance.now() - inicio) / 1000) }) });
     const j = await r.json();
     if (j.error) throw new Error(j.error);
     guardado = true; $("msg").textContent = "¡Guardado!"; pintarRanking(j.ranking, { nombre: j.nombre, puntos });
@@ -206,7 +225,15 @@ $("guardar").onclick = async () => {
 };
 $("otra").onclick = reiniciar;
 
-reiniciar(); cargarRanking(); requestAnimationFrame(bucle);
+function ponerModo(m) {
+  modo = m; guardaLocal("modo", m); mejor = parseInt(leeLocal("mejor_" + m)) || 0;
+  if (m === "fotos") cargarFotos();
+  $("mEsc").classList.toggle("on", m === "escudos"); $("mFot").classList.toggle("on", m === "fotos");
+  reiniciar(); cargarRanking();
+}
+$("mEsc").onclick = () => ponerModo("escudos");
+$("mFot").onclick = () => ponerModo("fotos");
+ponerModo(modo); requestAnimationFrame(bucle);
 </script>
 </body>
 </html>
