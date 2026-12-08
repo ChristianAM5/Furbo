@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fútbol hoy</title>
+<style>
+:root { --bg:#fff; --card:#f3f4f6; --txt:#111827; --mut:#6b7280; --acc:#16a34a; --live:#dc2626; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0f172a; --card:#1e293b; --txt:#f1f5f9; --mut:#94a3b8; --acc:#22c55e; --live:#f87171; } }
+* { box-sizing: border-box; }
+body { margin:0; font-family: system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+main { max-width:720px; margin:0 auto; padding:12px; }
+h1 { font-size:1.3rem; margin:8px 0; }
+.barra { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+button, input { font:inherit; padding:8px 12px; border-radius:8px; border:1px solid var(--mut); background:var(--card); color:var(--txt); }
+input { flex:1; min-width:0; }
+.fecha { flex:1; text-align:center; font-weight:600; }
+.estado { color:var(--mut); font-size:.8rem; margin:4px 0 12px; }
+.liga { margin:16px 0 4px; font-size:.85rem; color:var(--mut); font-weight:600; }
+.partido { background:var(--card); border-radius:8px; margin-bottom:4px; cursor:pointer; }
+.fila { display:grid; grid-template-columns:52px 1fr 54px 1fr; gap:6px; padding:10px; align-items:center; }
+.hora { font-size:.8rem; color:var(--mut); }
+.vivo .hora { color:var(--live); font-weight:700; }
+.local { text-align:right; } .marcador { text-align:center; font-weight:700; }
+.detalle { padding:0 10px 10px; font-size:.85rem; display:none; }
+.abierto .detalle { display:block; }
+.equipos { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.detalle h3 { margin:6px 0 2px; font-size:.9rem; color:var(--acc); }
+.detalle ul { margin:0; padding-left:16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>⚽ Fútbol hoy</h1>
+  <div class="barra">
+    <button id="ant">◀</button><span class="fecha" id="fecha"></span><button id="sig">▶</button>
+  </div>
+  <div class="barra"><input id="filtro" type="search" placeholder="Filtrar por liga, país o equipo…"></div>
+  <label class="estado"><input type="checkbox" id="principales" checked> Solo ligas principales (si escribes en el filtro, busca en todas)</label>
+  <div class="estado" id="estado">Cargando…</div>
+  <div id="lista"></div>
+</main>
+<script>
+// >>> Cambia esto por la URL de tu Worker de Cloudflare <<<
+const WORKER = "https://snowy-frog-44c0.alvarezmartinezchristian5.workers.dev";
+
+const EN_JUEGO = ["1H", "2H", "HT", "ET", "BT", "P", "LIVE", "INT"];
+// IDs de API-Football: añade o quita los que quieras
+const PRINCIPALES = new Set([
+  140, 141, 143, 556, 142,      // España: LaLiga, Segunda, Copa del Rey, Supercopa, Liga F
+  2, 3, 848, 5, 4, 1,           // Champions, Europa League, Conference, Nations League, Eurocopa, Mundial
+  39, 40, 45, 48,               // Inglaterra: Premier, Championship, FA Cup, Carabao
+  135, 136, 78, 61, 88, 94,     // Serie A, Serie B, Bundesliga, Ligue 1, Eredivisie, Primeira
+  13, 11, 253, 262, 71          // Libertadores, Sudamericana, MLS, Liga MX, Brasileirão
+]);
+const ESTADOS = { PST: "Aplazado", CANC: "Cancelado", SUSP: "Suspendido", ABD: "Abandonado", AWD: "Adjudicado", WO: "W.O.", FT: "Final", AET: "Final (prór.)", PEN: "Final (pen.)" };
+const h = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const hoy = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+let fecha = hoy(), partidos = [], alineaciones = {};
+
+function mover(dias) {
+  const d = new Date(fecha + "T12:00:00");
+  d.setDate(d.getDate() + dias);
+  fecha = d.toLocaleDateString("sv-SE");
+  cargar();
+}
+
+async function cargar() {
+  document.getElementById("fecha").textContent = fecha === hoy() ? "Hoy" : fecha;
+  try {
+    const r = await fetch(`${WORKER}/fixtures?date=${fecha}`);
+    const j = await r.json();
+    partidos = j.response || [];
+    const hora = new Date(j.cachedAt || Date.now()).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+    document.getElementById("estado").textContent = `${partidos.length} partidos · datos de las ${hora}` + (j.vieja ? " (límite diario alcanzado)" : "");
+    pintar();
+  } catch (e) {
+    document.getElementById("estado").textContent = "No se pudieron cargar los datos.";
+  }
+}
+
+function textoEstado(f) {
+  const s = f.fixture.status.short;
+  if (EN_JUEGO.includes(s)) return s === "HT" ? "Descanso" : (f.fixture.status.elapsed || "") + "'";
+  if (s === "NS" || s === "TBD") return new Date(f.fixture.date).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  return ESTADOS[s] || s;
+}
+
+function pintar() {
+  const q = document.getElementById("filtro").value.toLowerCase();
+  const soloPrincipales = document.getElementById("principales").checked && !q;
+  const grupos = {};
+  for (const f of partidos) {
+    const txt = `${f.league.country} ${f.league.name} ${f.teams.home.name} ${f.teams.away.name}`.toLowerCase();
+    if (q && !txt.includes(q)) continue;
+    if (soloPrincipales && !PRINCIPALES.has(f.league.id)) continue;
+    (grupos[`${f.league.country} · ${f.league.name}`] ||= []).push(f);
+  }
+  const lista = document.getElementById("lista");
+  lista.replaceChildren();
+  const vivo = (g) => g.some((f) => EN_JUEGO.includes(f.fixture.status.short));
+  const nombres = Object.keys(grupos).sort((a, b) => vivo(grupos[b]) - vivo(grupos[a]) || a.localeCompare(b));
+  for (const n of nombres) {
+    lista.append(h("div", "liga", n));
+    for (const f of grupos[n]) lista.append(crearPartido(f));
+  }
+}
+
+function crearPartido(f) {
+  const enJuego = EN_JUEGO.includes(f.fixture.status.short);
+  const p = h("div", "partido" + (enJuego ? " vivo" : ""));
+  const fila = h("div", "fila");
+  const marcador = f.goals.home == null ? "–" : `${f.goals.home} - ${f.goals.away}`;
+  fila.append(h("span", "hora", textoEstado(f)), h("span", "local", f.teams.home.name), h("span", "marcador", marcador), h("span", "", f.teams.away.name));
+  const detalle = h("div", "detalle");
+  p.append(fila, detalle);
+  fila.addEventListener("click", async () => {
+    p.classList.toggle("abierto");
+    if (p.classList.contains("abierto") && !detalle.hasChildNodes()) await mostrarAlineaciones(f, detalle);
+  });
+  return p;
+}
+
+async function mostrarAlineaciones(f, cont) {
+  cont.textContent = "Cargando alineaciones…";
+  try {
+    const r = await fetch(`${WORKER}/lineups?fixture=${f.fixture.id}`);
+    const j = await r.json();
+    cont.replaceChildren();
+    if (!j.response || !j.response.length) { cont.textContent = "Alineaciones aún no publicadas."; return; }
+    const g = h("div", "equipos");
+    for (const eq of j.response) {
+      const c = h("div");
+      c.append(h("h3", "", `${eq.team.name} (${eq.formation || "?"})`));
+      const ul = h("ul");
+      for (const x of eq.startXI) ul.append(h("li", "", `${x.player.number} ${x.player.name}`));
+      c.append(ul);
+      g.append(c);
+    }
+    cont.append(g);
+  } catch (e) { cont.textContent = "No se pudieron cargar las alineaciones."; }
+}
+
+document.getElementById("ant").onclick = () => mover(-1);
+document.getElementById("sig").onclick = () => mover(1);
+document.getElementById("filtro").oninput = pintar;
+document.getElementById("principales").onchange = pintar;
+cargar();
+setInterval(() => { if (fecha === hoy()) cargar(); }, 60000); // refresca la vista cada minuto (el Worker decide si pide datos nuevos)
+</script>
+</body>
+</html>
