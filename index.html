@@ -78,7 +78,7 @@ async function cargar() {
     document.getElementById("estado").textContent = `${partidos.length} partidos · datos de las ${hora}` + (j.vieja ? " (límite diario alcanzado)" : "");
     pintar();
   } catch (e) {
-    document.getElementById("estado").textContent = "No se pudieron cargar los datos.";
+    document.getElementById("estado").textContent = "No se pudieron cargar los datos (" + e.message + "). Reintenta en 1-2 minutos.";
   }
 }
 
