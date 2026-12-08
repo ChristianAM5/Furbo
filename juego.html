@@ -55,8 +55,8 @@ li span:first-child { color:var(--mut); }
 const { Engine, Bodies, Composite, Events } = Matter;
 const W = 360, H = 540, LINE = 110, SPAWN_Y = 55;
 // [id del equipo en API-Football (escudo), abreviatura, color si no carga el escudo]. De menor a mayor: edítalo a tu gusto.
-const EQ = [[533, "VIL", "#e6c200"], [502, "FIO", "#6a2c91"], [543, "BET", "#0b8a43"], [536, "SEV", "#d71920"], [530, "ATM", "#c8102e"],
-  [496, "JUV", "#222"], [33, "MUN", "#da291c"], [50, "MCI", "#6cabdd"], [529, "FCB", "#a50044"], [541, "RMA", "#cfcfcf"]];
+const EQ = [[533, "VIL", "#e6c200"], [502, "FIO", "#6a2c91"], [536, "SEV", "#d71920"], [530, "ATM", "#c8102e"], [496, "JUV", "#222"],
+  [33, "MUN", "#da291c"], [50, "MCI", "#6cabdd"], [529, "FCB", "#a50044"], [541, "RMA", "#cfcfcf"], [543, "BET", "#0b8a43"]];
 const R = [14, 19, 25, 32, 40, 49, 59, 70, 82, 95];
 const imgs = EQ.map(([id]) => { const i = new Image(); i.src = `https://media.api-sports.io/football/teams/${id}.png`; return i; });
 
@@ -138,8 +138,9 @@ function reiniciar() {
 }
 
 // ---- Dibujo ----
-function ficha(tier, px, py, r) {
+function ficha(tier, px, py, r, ang = 0) {
   const [, abrev, color] = EQ[tier], img = imgs[tier];
+  ctx.save(); ctx.translate(px, py); ctx.rotate(ang); px = py = 0;
   ctx.beginPath(); ctx.arc(px, py, r, 0, 7);
   ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
   ctx.lineWidth = 2.5; ctx.strokeStyle = color; ctx.stroke();
@@ -150,12 +151,13 @@ function ficha(tier, px, py, r) {
     ctx.fillStyle = color; ctx.font = `700 ${Math.max(8, r * 0.7)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(abrev, px, py);
   }
+  ctx.restore();
 }
 function dibujar() {
   for (let i = 0; i < 9; i++) { ctx.fillStyle = i % 2 ? "#2f7d32" : "#2a6f2d"; ctx.fillRect(0, i * 60, W, 60); }
   ctx.setLineDash([8, 8]); ctx.lineWidth = 2; ctx.strokeStyle = peligro ? "#ff4d4d" : "rgba(255,255,255,.55)";
   ctx.beginPath(); ctx.moveTo(0, LINE); ctx.lineTo(W, LINE); ctx.stroke(); ctx.setLineDash([]);
-  for (const b of Composite.allBodies(engine.world)) if (b.tier !== undefined) ficha(b.tier, b.position.x, b.position.y, R[b.tier]);
+  for (const b of Composite.allBodies(engine.world)) if (b.tier !== undefined) ficha(b.tier, b.position.x, b.position.y, R[b.tier], b.angle);
   if (puedeSoltar && !over) {
     ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.setLineDash([4, 6]);
     ctx.beginPath(); ctx.moveTo(x, SPAWN_Y + R[actual]); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
