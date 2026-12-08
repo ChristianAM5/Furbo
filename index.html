@@ -99,7 +99,6 @@ async function cargar() {
       return;
     }
     pintar();
-    cargarDetalles(); // sin esperar: se rellena en segundo plano
   } catch (e) {
     document.getElementById("estado").textContent = "No se pudieron cargar los datos (" + e.message + "). Reintenta en 1-2 minutos.";
   }
@@ -166,34 +165,25 @@ function crearPartido(f) {
   return p;
 }
 
-// ---- Detalles (alineaciones, eventos, estadísticas): 1 petición para hasta 20 partidos ----
-async function cargarDetalles() {
-  const ahora = Date.now();
-  const descartados = ["CANC", "PST", "TBD", "ABD", "AWD", "WO"];
-  const rango = (f) => (EN_JUEGO.includes(f.fixture.status.short) ? 0 : f.fixture.status.short === "NS" ? 1 : 2);
-  const ids = partidos
-    .filter((f) => PRINCIPALES.has(f.league.id))
-    .filter((f) => !descartados.includes(f.fixture.status.short))
-    .filter((f) => f.fixture.status.short !== "NS" || new Date(f.fixture.date).getTime() - ahora < 90 * 60 * 1000)
-    .sort((a, b) => rango(a) - rango(b) || a.fixture.timestamp - b.fixture.timestamp)
-    .slice(0, 20).map((f) => f.fixture.id);
-  const clave = ids.join("-");
-  if (!clave || (clave === claveLote && ahora - tLote < 10 * 60 * 1000)) return;
-  try {
-    const j = await (await fetch(`${WORKER}/lineups?ids=${clave}`)).json();
-    if (j.response && !Array.isArray(j.response)) { Object.assign(detalles, j.response); claveLote = clave; tLote = ahora; }
-  } catch (e) { /* si falla, se pedirá al pulsar el partido */ }
+// ---- Detalles de un partido: 1 petición al pulsarlo (el plan gratuito no permite pedir varios a la vez) ----
+function errorEs(msg) {
+  msg = String(msg);
+  if (/rateLimit|too many/i.test(msg)) return "Has pedido muchos partidos seguidos y la API frena las peticiones por minuto. Espera un minuto y vuelve a pulsar este partido.";
+  if (/plan/i.test(msg)) return "Tu plan gratuito de la API no permite consultar este dato.";
+  return "No se pudieron cargar los detalles de este partido. Inténtalo de nuevo en un minuto.";
 }
 
 async function mostrarDetalle(f, cont) {
-  let d = detalles[f.fixture.id];
+  const guardado = detalles[f.fixture.id];
+  const enJuego = EN_JUEGO.includes(f.fixture.status.short);
+  let d = guardado && !(enJuego && Date.now() - guardado.t > 120000) ? guardado.d : undefined;
   if (d === undefined) {
     cont.textContent = "Cargando detalles…";
     try {
-      const j = await (await fetch(`${WORKER}/lineups?ids=${f.fixture.id}`)).json();
-      if (j.error) { cont.textContent = "Error de la API: " + String(j.error).slice(0, 160); return; }
-      d = (j.response || {})[f.fixture.id] || { lineups: [], events: [], statistics: [] };
-      detalles[f.fixture.id] = d;
+      const j = await (await fetch(`${WORKER}/detalle?id=${f.fixture.id}`)).json();
+      if (j.error) { cont.textContent = errorEs(j.error); return; }
+      d = j.response;
+      detalles[f.fixture.id] = { d, t: Date.now() };
     } catch (e) { cont.textContent = "No se pudieron cargar los detalles."; return; }
   }
   cont.replaceChildren();
