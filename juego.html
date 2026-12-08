@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Fusiona escudos</title>
+<style>
+:root { --bg:#fff; --card:#f3f4f6; --txt:#111827; --mut:#6b7280; --acc:#16a34a; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0f172a; --card:#1e293b; --txt:#f1f5f9; --mut:#94a3b8; --acc:#22c55e; } }
+* { box-sizing:border-box; }
+body { margin:0; padding:8px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+.juego { display:flex; flex-wrap:wrap; gap:12px; justify-content:center; align-items:flex-start; }
+.tablero { position:relative; flex:0 0 min(100%, 380px); }
+canvas { display:block; width:100%; aspect-ratio:2/3; border-radius:10px; touch-action:none; user-select:none; -webkit-user-select:none; }
+.fin { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:rgba(15,23,42,.88); border-radius:10px; color:#fff; text-align:center; padding:16px; }
+.fin[hidden] { display:none; }
+.fin h2 { margin:0; font-size:1.4rem; }
+.fin .pts { font-size:2.2rem; font-weight:800; }
+.fin input { font:inherit; padding:10px; border-radius:8px; border:0; width:min(100%,240px); text-align:center; }
+button { font:inherit; padding:10px 16px; border-radius:8px; border:0; background:var(--acc); color:#fff; font-weight:700; cursor:pointer; }
+button.sec { background:transparent; border:1px solid #fff; }
+button:disabled { opacity:.5; }
+.msg { min-height:1.2em; font-size:.85rem; }
+aside { flex:1 1 200px; min-width:200px; max-width:320px; background:var(--card); border-radius:10px; padding:10px 12px; }
+aside h2 { margin:0 0 6px; font-size:1rem; }
+ol { margin:0; padding:0; list-style:none; font-size:.9rem; }
+li { display:grid; grid-template-columns:26px 1fr auto; gap:6px; padding:4px 0; border-bottom:1px solid var(--bg); }
+li.yo { color:var(--acc); font-weight:700; }
+li span:first-child { color:var(--mut); }
+.vacio { color:var(--mut); font-size:.85rem; }
+</style>
+</head>
+<body>
+<div class="juego">
+  <div class="tablero">
+    <canvas id="cv"></canvas>
+    <div class="fin" id="fin" hidden>
+      <h2>¡Fin del juego!</h2>
+      <div class="pts" id="fp">0</div>
+      <input id="nombre" maxlength="16" placeholder="Tu nombre" autocomplete="nickname">
+      <button id="guardar">Guardar en el ranking</button>
+      <div class="msg" id="msg"></div>
+      <button class="sec" id="otra">Jugar otra vez</button>
+    </div>
+  </div>
+  <aside>
+    <h2>🏆 Ranking</h2>
+    <ol id="rk"></ol>
+    <div class="vacio" id="rkvacio">Cargando…</div>
+  </aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script src="config.js"></script>
+<script>
+const { Engine, Bodies, Composite, Events } = Matter;
+const W = 360, H = 540, LINE = 110, SPAWN_Y = 55;
+// [id del equipo en API-Football (escudo), abreviatura, color si no carga el escudo]. De menor a mayor: edítalo a tu gusto.
+const EQ = [[533, "VIL", "#e6c200"], [502, "FIO", "#6a2c91"], [543, "BET", "#0b8a43"], [536, "SEV", "#d71920"], [530, "ATM", "#c8102e"],
+  [496, "JUV", "#222"], [33, "MUN", "#da291c"], [50, "MCI", "#6cabdd"], [529, "FCB", "#a50044"], [541, "RMA", "#cfcfcf"]];
+const R = [14, 19, 25, 32, 40, 49, 59, 70, 82, 95];
+const imgs = EQ.map(([id]) => { const i = new Image(); i.src = `https://media.api-sports.io/football/teams/${id}.png`; return i; });
+
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d"), dpr = Math.min(window.devicePixelRatio || 1, 2);
+cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+const $ = (id) => document.getElementById(id);
+const guardaLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const leeLocal = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+
+const engine = Engine.create({ positionIterations: 8, velocityIterations: 6 });
+engine.gravity.y = 1.1;
+const pared = (x, y, w, h) => Bodies.rectangle(x, y, w, h, { isStatic: true, friction: 0.3 });
+Composite.add(engine.world, [pared(-30, H / 2, 60, H * 2), pared(W + 30, H / 2, 60, H * 2), pared(W / 2, H + 30, W + 120, 60)]);
+
+let puntos = 0, mejor = parseInt(leeLocal("mejor")) || 0, over = false, guardado = false, inicio = 0, peligro = 0;
+let actual = 0, siguiente = 0, x = W / 2, puedeSoltar = true;
+const cola = [];
+const sorteo = () => Math.floor(Math.random() * 5);
+
+function crear(tier, px, py) {
+  const c = Bodies.circle(px, py, R[tier], { restitution: 0.1, friction: 0.3, frictionAir: 0.001 });
+  c.tier = tier; c.born = performance.now();
+  Composite.add(engine.world, c);
+}
+
+Events.on(engine, "collisionStart", (e) => {
+  for (const { bodyA: a, bodyB: b } of e.pairs) {
+    if (a.tier === undefined || a.tier !== b.tier || a.dead || b.dead) continue;
+    a.dead = b.dead = true; cola.push([a, b]);
+  }
+});
+function fusionar() {
+  while (cola.length) {
+    const [a, b] = cola.pop();
+    Composite.remove(engine.world, [a, b]);
+    puntos += (a.tier + 2) * (a.tier + 3) / 2;
+    if (a.tier < R.length - 1) crear(a.tier + 1, (a.position.x + b.position.x) / 2, (a.position.y + b.position.y) / 2);
+  }
+}
+
+function soltar() {
+  if (!puedeSoltar || over) return;
+  puedeSoltar = false;
+  crear(actual, x, SPAWN_Y);
+  actual = siguiente; siguiente = sorteo();
+  setTimeout(() => { puedeSoltar = true; }, 550);
+}
+function mover(e) {
+  const r = cv.getBoundingClientRect();
+  x = Math.max(R[actual] + 4, Math.min(W - R[actual] - 4, (e.clientX - r.left) * W / r.width));
+}
+cv.addEventListener("pointerdown", (e) => { cv.setPointerCapture(e.pointerId); mover(e); });
+cv.addEventListener("pointermove", mover);
+cv.addEventListener("pointerup", (e) => { mover(e); soltar(); });
+
+function paso(dt) {
+  Engine.update(engine, dt);
+  fusionar();
+  const ahora = performance.now();
+  const alto = Composite.allBodies(engine.world).some((b) => b.tier !== undefined && ahora - b.born > 1500 && b.position.y - R[b.tier] < LINE);
+  peligro = alto ? peligro + dt : 0;
+  if (peligro > 2000) terminar();
+}
+
+function terminar() {
+  over = true;
+  if (puntos > mejor) { mejor = puntos; guardaLocal("mejor", mejor); }
+  $("fp").textContent = puntos;
+  $("nombre").value = leeLocal("nombre");
+  $("guardar").disabled = guardado = false;
+  $("msg").textContent = "";
+  $("fin").hidden = false;
+}
+function reiniciar() {
+  Composite.clear(engine.world, true);
+  puntos = 0; over = false; peligro = 0; cola.length = 0; puedeSoltar = true;
+  actual = sorteo(); siguiente = sorteo(); inicio = performance.now();
+  $("fin").hidden = true;
+}
+
+// ---- Dibujo ----
+function ficha(tier, px, py, r) {
+  const [, abrev, color] = EQ[tier], img = imgs[tier];
+  ctx.beginPath(); ctx.arc(px, py, r, 0, 7);
+  ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fill();
+  ctx.lineWidth = 2.5; ctx.strokeStyle = color; ctx.stroke();
+  if (img.complete && img.naturalWidth) {
+    const s = r * 1.55, k = Math.min(s / img.naturalWidth, s / img.naturalHeight);
+    ctx.drawImage(img, px - img.naturalWidth * k / 2, py - img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k);
+  } else {
+    ctx.fillStyle = color; ctx.font = `700 ${Math.max(8, r * 0.7)}px system-ui`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(abrev, px, py);
+  }
+}
+function dibujar() {
+  for (let i = 0; i < 9; i++) { ctx.fillStyle = i % 2 ? "#2f7d32" : "#2a6f2d"; ctx.fillRect(0, i * 60, W, 60); }
+  ctx.setLineDash([8, 8]); ctx.lineWidth = 2; ctx.strokeStyle = peligro ? "#ff4d4d" : "rgba(255,255,255,.55)";
+  ctx.beginPath(); ctx.moveTo(0, LINE); ctx.lineTo(W, LINE); ctx.stroke(); ctx.setLineDash([]);
+  for (const b of Composite.allBodies(engine.world)) if (b.tier !== undefined) ficha(b.tier, b.position.x, b.position.y, R[b.tier]);
+  if (puedeSoltar && !over) {
+    ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.setLineDash([4, 6]);
+    ctx.beginPath(); ctx.moveTo(x, SPAWN_Y + R[actual]); ctx.lineTo(x, H); ctx.stroke(); ctx.setLineDash([]);
+    ficha(actual, x, SPAWN_Y, R[actual]);
+  }
+  ctx.fillStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 4; ctx.textBaseline = "top"; ctx.textAlign = "left";
+  ctx.font = "800 26px system-ui"; ctx.fillText(puntos, 10, 8);
+  ctx.font = "12px system-ui"; ctx.fillText("Mejor: " + mejor, 10, 40);
+  ctx.textAlign = "right"; ctx.fillText("Siguiente", W - 10, 8); ctx.shadowBlur = 0;
+  ficha(siguiente, W - 34, 52, 16);
+}
+let ultimo = performance.now(), acum = 0;
+function bucle(t) {
+  acum += Math.min(t - ultimo, 100); ultimo = t;
+  while (acum >= 1000 / 60) { if (!over) paso(1000 / 60); acum -= 1000 / 60; }
+  dibujar();
+  requestAnimationFrame(bucle);
+}
+
+// ---- Ranking (se guarda en tu Worker) ----
+function pintarRanking(lista, yo) {
+  const ol = $("rk"); ol.replaceChildren();
+  $("rkvacio").textContent = lista.length ? "" : "Aún no hay puntuaciones. ¡Sé el primero!";
+  lista.slice(0, 15).forEach((e, i) => {
+    const li = document.createElement("li");
+    if (yo && e.n === yo.nombre && e.p === yo.puntos) li.className = "yo";
+    for (const t of [i + 1, e.n, e.p]) { const s = document.createElement("span"); s.textContent = t; li.append(s); }
+    ol.append(li);
+  });
+}
+async function cargarRanking() {
+  try { pintarRanking((await (await fetch(`${WORKER}/ranking`)).json()).ranking || []); }
+  catch (e) { $("rkvacio").textContent = "No se pudo cargar el ranking."; }
+}
+$("guardar").onclick = async () => {
+  const nombre = $("nombre").value.trim();
+  if (!nombre) { $("msg").textContent = "Escribe un nombre."; return; }
+  if (guardado) return;
+  guardaLocal("nombre", nombre); $("guardar").disabled = true; $("msg").textContent = "Guardando…";
+  try {
+    const r = await fetch(`${WORKER}/puntuacion`, { method: "POST", body: JSON.stringify({ nombre, puntos, segundos: Math.round((performance.now() - inicio) / 1000) }) });
+    const j = await r.json();
+    if (j.error) throw new Error(j.error);
+    guardado = true; $("msg").textContent = "¡Guardado!"; pintarRanking(j.ranking, { nombre: j.nombre, puntos });
+  } catch (e) { $("msg").textContent = "No se pudo guardar: " + e.message; $("guardar").disabled = false; }
+};
+$("otra").onclick = reiniciar;
+
+reiniciar(); cargarRanking(); requestAnimationFrame(bucle);
+</script>
+</body>
+</html>

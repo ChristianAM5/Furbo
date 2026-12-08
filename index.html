@@ -34,6 +34,7 @@ input[type=search] { flex:1; min-width:0; }
 .campo { width:100%; max-width:420px; display:block; margin:8px auto; }
 .supl { font-size:.8rem; color:var(--mut); margin:4px 0; }
 [hidden] { display:none !important; }
+#vJuego iframe { width:100%; height:calc(100dvh - 120px); min-height:600px; border:0; border-radius:10px; }
 .tabs { display:flex; gap:8px; margin-bottom:8px; }
 .tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
 h2 { font-size:1.1rem; margin:8px 0; }
@@ -60,7 +61,7 @@ h2 { font-size:1.1rem; margin:8px 0; }
 <body>
 <main>
   <h1>⚽ Fútbol hoy</h1>
-  <nav class="tabs"><button id="tPartidos" class="on">Partidos</button><button id="tLigas">Ligas</button></nav>
+  <nav class="tabs"><button id="tPartidos" class="on">Partidos</button><button id="tLigas">Ligas</button><button id="tJuego">Juego</button></nav>
   <section id="vPartidos">
   <div class="barra">
     <button id="ant">◀</button><span class="fecha" id="fecha"></span><button id="sig">▶</button>
@@ -70,6 +71,7 @@ h2 { font-size:1.1rem; margin:8px 0; }
   <div id="lista"></div>
   </section>
   <section id="vLigas" hidden></section>
+  <section id="vJuego" hidden></section>
 </main>
 <script src="config.js"></script>
 <script>
@@ -333,11 +335,18 @@ const enlace = (cls, txt, href) => { const a = h("a", cls, txt); a.href = href; 
 
 function ruta() {
   const p = location.hash.replace(/^#\/?/, "").split("/"); // ["liga","140","equipo","541"]
-  const enLigas = p[0] === "ligas" || p[0] === "liga";
-  document.getElementById("vPartidos").hidden = enLigas;
+  const enLigas = p[0] === "ligas" || p[0] === "liga", enJuego = p[0] === "juego";
+  document.getElementById("vPartidos").hidden = enLigas || enJuego;
   document.getElementById("vLigas").hidden = !enLigas;
-  document.getElementById("tPartidos").classList.toggle("on", !enLigas);
+  document.getElementById("vJuego").hidden = !enJuego;
+  document.getElementById("tPartidos").classList.toggle("on", !enLigas && !enJuego);
   document.getElementById("tLigas").classList.toggle("on", enLigas);
+  document.getElementById("tJuego").classList.toggle("on", enJuego);
+  if (enJuego) {
+    const j = document.getElementById("vJuego");
+    if (!j.firstChild) { const f = document.createElement("iframe"); f.src = "juego.html"; f.title = "Juego"; j.append(f); } // se carga solo la primera vez
+    return;
+  }
   if (!enLigas) return;
   if (p[0] === "liga" && TABLAS.includes(+p[1])) verLiga(+p[1], p[2] === "equipo" ? +p[3] : null);
   else {
@@ -418,6 +427,7 @@ function vistaEquipo(v, id, j, eqId) {
 window.addEventListener("hashchange", ruta);
 document.getElementById("tPartidos").onclick = () => { location.hash = "#/"; };
 document.getElementById("tLigas").onclick = () => { location.hash = "#/ligas"; };
+document.getElementById("tJuego").onclick = () => { location.hash = "#/juego"; };
 document.getElementById("ant").onclick = () => mover(-1);
 document.getElementById("sig").onclick = () => mover(1);
 document.getElementById("filtro").oninput = pintar;
