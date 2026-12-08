@@ -237,7 +237,8 @@ function errorEs(msg) {
 async function mostrarDetalle(f, cont) {
   const guardado = detalles[f.fixture.id];
   const enJuego = EN_JUEGO.includes(f.fixture.status.short);
-  let d = guardado && !(enJuego && Date.now() - guardado.t > 90000) ? guardado.d : undefined;
+  const vacio = guardado && !guardado.d.lineups.length && !guardado.d.events.length && !guardado.d.statistics.length;
+  let d = guardado && !((enJuego && Date.now() - guardado.t > 90000) || (vacio && Date.now() - guardado.t > 60000)) ? guardado.d : undefined;
   if (d === undefined) {
     cont.textContent = "Cargando detalles…";
     try {
