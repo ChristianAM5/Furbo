@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dominó</title>
+<style>
+:root { --bg:#fff; --card:#f3f4f6; --txt:#111827; --mut:#6b7280; --acc:#16a34a; --tapete:#1b6b3a; --rojo:#dc2626; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0f172a; --card:#1e293b; --txt:#f1f5f9; --mut:#94a3b8; --acc:#22c55e; --tapete:#14532d; --rojo:#f87171; } }
+* { box-sizing:border-box; }
+body { margin:0; padding:10px; font-family:system-ui,sans-serif; background:var(--bg); color:var(--txt); }
+main { max-width:560px; margin:0 auto; }
+h1 { font-size:1.3rem; margin:6px 0; } h2 { font-size:1.05rem; margin:12px 0 6px; }
+button, input, select { font:inherit; padding:10px 14px; border-radius:8px; border:1px solid var(--mut); background:var(--card); color:var(--txt); }
+button.p { background:var(--acc); color:#fff; border-color:var(--acc); font-weight:700; }
+button:disabled { opacity:.5; }
+.fila { display:flex; gap:8px; flex-wrap:wrap; margin:6px 0; } .fila > * { flex:1; min-width:120px; }
+.tarjeta { background:var(--card); border-radius:10px; padding:12px; margin:8px 0; }
+.mut { color:var(--mut); font-size:.85rem; }
+.codigo { font-size:2rem; font-weight:800; letter-spacing:.15em; text-align:center; }
+.jug { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid var(--bg); }
+.aviso { color:var(--rojo); min-height:1.3em; font-size:.9rem; margin:4px 0; }
+.rivales { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+.rival { flex:1; min-width:90px; background:var(--card); border-radius:8px; padding:6px 8px; font-size:.85rem; text-align:center; }
+.rival.t { outline:3px solid var(--acc); } .rival.off { opacity:.5; }
+.mesa { background:var(--tapete); border-radius:12px; padding:10px; margin:8px 0; min-height:120px; }
+.ext { color:#fff; font-size:.85rem; text-align:center; margin-bottom:6px; }
+.cadena { display:flex; flex-wrap:wrap; gap:3px; justify-content:center; align-items:center; }
+.mano { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
+.f { display:inline-flex; background:#fffdf5; border:2px solid #222; border-radius:6px; overflow:hidden; flex:none; --s:28px; }
+.f.v { flex-direction:column; }
+.f .sep { background:#222; } .f:not(.v) .sep { width:2px; } .f.v .sep { height:2px; }
+.m { width:var(--s); height:var(--s); display:grid; grid-template:repeat(3,1fr)/repeat(3,1fr); padding:12%; }
+.m i { display:block; } .m i.d { background:#111; border-radius:50%; transform:scale(.9); }
+.f.ok { outline:3px solid var(--acc); cursor:pointer; } .f.dim { opacity:.45; }
+.f.fin { box-shadow:0 0 0 2px #facc15; }
+.elegir { display:flex; gap:8px; justify-content:center; margin:6px 0; }
+.res h3 { margin:0 0 6px; } .reveladas { display:grid; gap:6px; margin:8px 0; font-size:.85rem; }
+.reveladas div { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }
+.log { font-size:.8rem; color:var(--mut); }
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🁢 Dominó</h1>
+  <div class="aviso" id="aviso"></div>
+
+  <section id="inicio">
+    <div class="tarjeta">
+      <h2>Tu nombre</h2>
+      <input id="nombre" maxlength="14" placeholder="Nombre" autocomplete="nickname" style="width:100%">
+    </div>
+    <div class="tarjeta">
+      <h2>Crear sala</h2>
+      <div class="fila">
+        <select id="modo"><option value="ind">Cada uno por su cuenta (2-4)</option><option value="par">Por parejas (4)</option></select>
+        <select id="meta"><option value="50">Meta: 50 puntos</option><option value="100" selected>Meta: 100 puntos</option><option value="150">Meta: 150 puntos</option><option value="200">Meta: 200 puntos</option></select>
+      </div>
+      <div class="fila"><input id="clave" maxlength="12" placeholder="Contraseña (opcional)"></div>
+      <button class="p" id="crear" style="width:100%">Crear sala</button>
+    </div>
+    <div class="tarjeta">
+      <h2>Unirse a una sala</h2>
+      <div class="fila"><input id="cod" maxlength="4" placeholder="Código (4 letras)" style="text-transform:uppercase"><input id="clave2" maxlength="12" placeholder="Contraseña (si tiene)"></div>
+      <button class="p" id="unirse" style="width:100%">Unirse</button>
+    </div>
+  </section>
+
+  <section id="sala" hidden>
+    <div class="tarjeta">
+      <div class="mut" style="text-align:center">Código de la sala</div>
+      <div class="codigo" id="sCodigo"></div>
+      <div class="fila"><button id="copiar">Copiar enlace</button><button id="compartir">Compartir</button></div>
+      <div class="mut" id="sInfo"></div>
+    </div>
+    <div class="tarjeta"><h2>Jugadores</h2><div id="sJug"></div></div>
+    <button class="p" id="empezar" style="width:100%">Empezar partida</button>
+    <div class="mut" id="sEspera"></div>
+  </section>
+
+  <section id="juego" hidden>
+    <div class="mut" id="jCab"></div>
+    <div class="mut" id="jMarcador"></div>
+    <div class="rivales" id="jRivales"></div>
+    <div class="mesa"><div class="ext" id="jExt"></div><div class="cadena" id="jCadena"></div></div>
+    <div class="aviso" id="jTurno" style="color:var(--txt);font-weight:700"></div>
+    <div class="elegir" id="jElegir" hidden></div>
+    <div class="mano" id="jMano"></div>
+    <div class="tarjeta res" id="jRes" hidden></div>
+    <div class="log" id="jLog"></div>
+  </section>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const guarda = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const lee = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+
+// ==MOTOR== (reglas del dominó; solo las ejecuta el anfitrión)
+const suma = (m) => m.reduce((s, t) => s + t[0] + t[1], 0);
+const extremos = (G) => (G.cadena.length ? [G.cadena[0][0], G.cadena[G.cadena.length - 1][1]] : null);
+function jugables(G, s) {
+  const e = extremos(G), r = [];
+  G.manos[s].forEach((t, i) => { if (!e || t[0] === e[0] || t[1] === e[0] || t[0] === e[1] || t[1] === e[1]) r.push(i); });
+  return r;
+}
+function repartir(G) {
+  const f = [];
+  for (let a = 0; a <= 6; a++) for (let b = a; b <= 6; b++) f.push([a, b]);
+  for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
+  const n = G.jugadores.length;
+  G.manos = Array.from({ length: n }, (_, i) => f.slice(i * 7, i * 7 + 7));
+  G.pila = f.slice(n * 7);
+  G.cadena = []; G.turno = G.abre; G.fase = "jugando"; G.resultado = null;
+}
+function nuevaPartida(G) {
+  const n = G.jugadores.length;
+  G.puntos = Array(G.modo === "par" ? 2 : n).fill(0); G.nmano = 1;
+  G.abre = Math.floor(Math.random() * n); repartir(G);
+  G.log = [`Mano 1: abre ${G.jugadores[G.abre].nombre}`]; avanzar(G);
+}
+function siguienteMano(G) {
+  G.nmano++; G.abre = (G.abre + 1) % G.jugadores.length; repartir(G);
+  G.log = [`Mano ${G.nmano}: abre ${G.jugadores[G.abre].nombre}`]; avanzar(G);
+}
+const bloqueo = (G) => G.pila.length === 0 && G.manos.every((_, s) => !jugables(G, s).length);
+// Deja el turno en quien pueda jugar: roba de la pila si hace falta (2-3 jugadores), pasa si no puede, o cierra la mano por tranca
+function avanzar(G) {
+  const n = G.jugadores.length;
+  for (let k = 0; k <= n; k++) {
+    if (bloqueo(G)) return cerrar(G, "tranca");
+    const s = G.turno; let robadas = 0;
+    while (!jugables(G, s).length && G.pila.length) { G.manos[s].push(G.pila.pop()); robadas++; }
+    if (robadas) G.log.push(`${G.jugadores[s].nombre} roba ${robadas}`);
+    if (jugables(G, s).length) return;
+    G.log.push(`${G.jugadores[s].nombre} pasa`);
+    G.turno = (s + 1) % n;
+  }
+}
+function colocar(G, seat, i, lado) {
+  if (G.fase !== "jugando" || G.turno !== seat) return "No es tu turno";
+  const t = G.manos[seat][i]; if (!t) return "Ficha no válida";
+  const e = extremos(G); let f;
+  if (!e) f = [t[0], t[1]];
+  else if (lado === "i") { if (t[1] === e[0]) f = [t[0], t[1]]; else if (t[0] === e[0]) f = [t[1], t[0]]; else return "Esa ficha no encaja ahí"; }
+  else { if (t[0] === e[1]) f = [t[0], t[1]]; else if (t[1] === e[1]) f = [t[1], t[0]]; else return "Esa ficha no encaja ahí"; }
+  G.manos[seat].splice(i, 1);
+  if (!e || lado === "d") G.cadena.push(f); else G.cadena.unshift(f);
+  G.log.push(`${G.jugadores[seat].nombre} juega [${t[0]}|${t[1]}]`);
+  return null;
+}
+function jugada(G, seat, i, lado) {
+  const e = colocar(G, seat, i, lado); if (e) return e;
+  if (!G.manos[seat].length) cerrar(G, "sale");
+  else { G.turno = (seat + 1) % G.jugadores.length; avanzar(G); }
+  return null;
+}
+function autoJugar(G) { // para quien se ha desconectado
+  const s = G.turno, js = jugables(G, s), i = js[Math.floor(Math.random() * js.length)], t = G.manos[s][i], e = extremos(G);
+  const lados = !e ? ["d"] : ["i", "d"].filter((l) => t.includes(e[l === "i" ? 0 : 1]));
+  jugada(G, s, i, lados[Math.floor(Math.random() * lados.length)]);
+}
+function cerrar(G, motivo) {
+  const par = G.modo === "par", sumas = G.manos.map(suma), eq = (s) => (par ? s % 2 : s);
+  let g = null; // jugador (o pareja) ganador de la mano
+  if (motivo === "sale") g = eq(G.manos.findIndex((m) => !m.length));
+  else if (par) { const a = sumas[0] + sumas[2], b = sumas[1] + sumas[3]; g = a < b ? 0 : b < a ? 1 : null; }
+  else { const mn = Math.min(...sumas), c = sumas.map((x, i) => (x === mn ? i : -1)).filter((i) => i >= 0); g = c.length === 1 ? c[0] : null; }
+  let pts = 0;
+  if (g !== null) { sumas.forEach((x, s) => { if (eq(s) !== g) pts += x; }); G.puntos[g] += pts; }
+  G.resultado = { motivo, ganador: g, puntos: pts };
+  G.log.push(motivo === "sale" ? "Mano terminada" : "Tranca: nadie puede jugar");
+  G.fase = Math.max(...G.puntos) >= G.meta ? "finPartida" : "finMano";
+}
+function vista(G, seat) {
+  const fin = G.fase === "finMano" || G.fase === "finPartida", n = G.jugadores.length;
+  return { t: "estado", yo: seat, modo: G.modo, meta: G.meta, fase: G.fase, nombres: G.jugadores.map((j) => j.nombre), conectados: G.jugadores.map((j) => j.conectado),
+    cadena: G.cadena || [], mano: (G.manos && G.manos[seat]) || [], cuentas: (G.manos || []).map((m) => m.length), pila: (G.pila || []).length, turno: G.turno, puntos: G.puntos || [],
+    nmano: G.nmano || 0, log: (G.log || []).slice(-5), resultado: G.resultado || null, reveladas: fin ? G.manos : null, n };
+}
+// ==FIN MOTOR==
+
+// ---- Conexiones (PeerJS: el navegador de quien crea la sala hace de anfitrión) ----
+let peer = null, G = null, conn = null, soyHost = false, codigo = "", vistaAct = null, yo = 0;
+const avisoTxt = (m) => { $("aviso").textContent = m || ""; if (m) setTimeout(() => { if ($("aviso").textContent === m) $("aviso").textContent = ""; }, 5000); };
+const mostrar = (s) => { for (const id of ["inicio", "sala", "juego"]) $(id).hidden = id !== s; };
+const nombreOk = () => { const n = $("nombre").value.replace(/[^\p{L}\p{N} _.\-]/gu, "").trim().slice(0, 14); if (!n) avisoTxt("Escribe tu nombre"); else guarda("nombre", n); return n; };
+const genCodigo = () => Array.from({ length: 4 }, () => "ABCDEFGHJKMNPQRSTUVWXYZ"[Math.floor(Math.random() * 23)]).join("");
+
+function crearSala() {
+  const nombre = nombreOk(); if (!nombre) return;
+  const intentar = (n) => {
+    codigo = genCodigo(); peer = new Peer("dom-" + codigo);
+    peer.on("open", () => {
+      soyHost = true; yo = 0;
+      G = { fase: "sala", modo: $("modo").value, meta: +$("meta").value, clave: $("clave").value.trim(), jugadores: [{ nombre, conectado: true }], puntos: [], log: [], nmano: 0, turno: 0, abre: 0, resultado: null };
+      peer.on("connection", alConectar); difundir();
+    });
+    peer.on("error", (e) => { if (e.type === "unavailable-id" && n < 5) { peer.destroy(); intentar(n + 1); } else avisoTxt("Error de conexión: " + e.type); });
+  };
+  intentar(0);
+}
+function alConectar(c) {
+  c.on("data", (m) => desdeInvitado(c, m));
+  c.on("close", () => {
+    const j = G.jugadores.find((x) => x.conn === c); if (!j) return;
+    if (G.fase === "sala") G.jugadores = G.jugadores.filter((x) => x !== j);
+    else { j.conectado = false; G.log.push(j.nombre + " se ha desconectado"); }
+    difundir(); revisarAuto();
+  });
+}
+function desdeInvitado(c, m) {
+  if (m.t === "unirse") {
+    const nombre = String(m.nombre || "").replace(/[^\p{L}\p{N} _.\-]/gu, "").trim().slice(0, 14);
+    const no = (msg) => c.send({ t: "rechazo", msg });
+    if (!nombre) return no("Nombre no válido");
+    if (G.clave && m.clave !== G.clave) return no("Contraseña incorrecta");
+    const previo = G.jugadores.find((j) => j.nombre.toLowerCase() === nombre.toLowerCase());
+    if (previo) { if (previo.conectado) return no("Ese nombre ya está en la sala"); previo.conn = c; previo.conectado = true; G.log.push(nombre + " ha vuelto"); }
+    else {
+      if (G.fase !== "sala") return no("La partida ya ha empezado");
+      if (G.jugadores.length >= 4) return no("La sala está llena (4 jugadores)");
+      G.jugadores.push({ nombre, conn: c, conectado: true });
+    }
+    return difundir();
+  }
+  const seat = G.jugadores.findIndex((j) => j.conn === c);
+  if (seat >= 0) accion(seat, m);
+}
+function accion(seat, m) {
+  let err = null;
+  if (m.t === "jugar") err = jugada(G, seat, m.i, m.lado);
+  else if (m.t === "empezar" && seat === 0 && G.fase === "sala") {
+    const n = G.jugadores.length;
+    if (n < 2) err = "Se necesitan al menos 2 jugadores";
+    else if (G.modo === "par" && n !== 4) err = "Por parejas se necesitan exactamente 4 jugadores";
+    else nuevaPartida(G);
+  } else if (m.t === "siguiente" && seat === 0 && G.fase === "finMano") siguienteMano(G);
+  else if (m.t === "otra" && seat === 0 && G.fase === "finPartida") nuevaPartida(G);
+  if (err) aviso(seat, err);
+  difundir(); revisarAuto();
+}
+function aviso(seat, msg) { if (seat === 0) avisoTxt(msg); else { const j = G.jugadores[seat]; if (j && j.conn && j.conn.open) j.conn.send({ t: "aviso", msg }); } }
+function difundir() {
+  G.jugadores.forEach((j, i) => {
+    const v = vista(G, i); v.codigo = codigo; v.clave = !!G.clave;
+    if (i === 0) pintar(v); else if (j.conectado && j.conn && j.conn.open) j.conn.send(v);
+  });
+}
+function revisarAuto() {
+  if (!G || G.fase !== "jugando" || G.jugadores[G.turno].conectado) return;
+  setTimeout(() => { if (G.fase === "jugando" && !G.jugadores[G.turno].conectado) { autoJugar(G); difundir(); revisarAuto(); } }, 900);
+}
+function unirse() {
+  const nombre = nombreOk(); if (!nombre) return;
+  const cod = $("cod").value.trim().toUpperCase(); if (cod.length !== 4) return avisoTxt("El código tiene 4 letras");
+  codigo = cod; soyHost = false;
+  if (peer) peer.destroy();
+  peer = new Peer();
+  peer.on("open", () => {
+    conn = peer.connect("dom-" + cod, { reliable: true });
+    conn.on("open", () => conn.send({ t: "unirse", nombre, clave: $("clave2").value.trim() }));
+    conn.on("data", (m) => {
+      if (m.t === "estado") pintar(m); else if (m.t === "aviso") avisoTxt(m.msg);
+      else if (m.t === "rechazo") { avisoTxt(m.msg); mostrar("inicio"); }
+    });
+    conn.on("close", () => { avisoTxt("Se ha perdido la conexión con la sala. Pulsa «Unirse» para volver a entrar."); mostrar("inicio"); });
+  });
+  peer.on("error", (e) => avisoTxt(e.type === "peer-unavailable" ? "No existe la sala " + cod : "Error de conexión: " + e.type));
+}
+const enviar = (m) => { if (soyHost) accion(0, m); else if (conn && conn.open) conn.send(m); };
+
+// ---- Dibujo ----
+const PAT = [[], [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]];
+function mitad(n) { const m = h("div", "m"); for (let k = 0; k < 9; k++) m.append(h("i", PAT[n].includes(k) ? "d" : "")); return m; }
+function ficha(t, vert, s) { const f = h("div", "f" + (vert ? " v" : "")); f.style.setProperty("--s", s + "px"); f.append(mitad(t[0]), h("div", "sep"), mitad(t[1])); return f; }
+const etiqueta = (v, i) => (v.modo === "par" ? `${v.nombres[i]} + ${v.nombres[i + 2]}` : v.nombres[i]);
+
+function pintar(v) {
+  vistaAct = v; yo = v.yo;
+  if (v.fase === "sala") { mostrar("sala"); pintarSala(v); } else { mostrar("juego"); pintarJuego(v); }
+}
+function pintarSala(v) {
+  $("sCodigo").textContent = v.codigo;
+  $("sInfo").textContent = `${v.modo === "par" ? "Por parejas (4 jugadores; el 1.º y el 3.º juegan juntos, y el 2.º con el 4.º)" : "Cada uno por su cuenta (2-4 jugadores)"} · Meta ${v.meta} puntos${v.clave ? " · con contraseña" : ""}`;
+  const l = $("sJug"); l.replaceChildren();
+  l.replaceChildren(...v.nombres.map((n, i) => { const d = h("div", "jug"); d.append(h("span", "", `${i + 1}. ${n}${i === 0 ? " (anfitrión)" : ""}${i === v.yo ? " · tú" : ""}`), h("span", "mut", v.modo === "par" ? (i % 2 ? "Pareja B" : "Pareja A") : "")); return d; }));
+  $("empezar").hidden = !soyHost;
+  $("sEspera").textContent = soyHost ? "Cuando estén todos, pulsa «Empezar partida»." : "Esperando a que el anfitrión empiece la partida…";
+}
+let manoIdx = -1;
+function pintarJuego(v) {
+  const miTurno = v.fase === "jugando" && v.turno === v.yo, ext = v.cadena.length ? [v.cadena[0][0], v.cadena[v.cadena.length - 1][1]] : null;
+  $("jCab").textContent = `Sala ${v.codigo} · Mano ${v.nmano} · Meta ${v.meta} puntos`;
+  const equipos = v.modo === "par" ? [0, 1] : v.nombres.map((_, i) => i);
+  $("jMarcador").textContent = "Marcador: " + equipos.map((i) => `${etiqueta(v, i)} ${v.puntos[i] || 0}`).join("  ·  ");
+  $("jRivales").replaceChildren(...v.nombres.map((n, i) => { const d = h("div", "rival" + (v.fase === "jugando" && v.turno === i ? " t" : "") + (v.conectados[i] ? "" : " off"), `${i === v.yo ? "Tú" : n}: ${v.cuentas[i]} fichas`); return d; }));
+  $("jExt").textContent = ext ? `◀ ${ext[0]}   ·   ${ext[1]} ▶` + (v.pila ? `   ·   Pila: ${v.pila}` : "") : "La mesa está vacía" + (v.pila ? `   ·   Pila: ${v.pila}` : "");
+  $("jCadena").replaceChildren(...v.cadena.map((t, i) => { const f = ficha(t, t[0] === t[1], 26); if (i === 0 || i === v.cadena.length - 1) f.classList.add("fin"); return f; }));
+  $("jTurno").textContent = v.fase !== "jugando" ? "" : miTurno ? "¡Es tu turno!" : `Turno de ${v.nombres[v.turno]}`;
+  $("jElegir").hidden = true;
+  const ok = new Set();
+  if (miTurno) v.mano.forEach((t, i) => { if (!ext || t.includes(ext[0]) || t.includes(ext[1])) ok.add(i); });
+  $("jMano").replaceChildren(...v.mano.map((t, i) => {
+    const f = ficha(t, true, 34);
+    if (miTurno) f.classList.add(ok.has(i) ? "ok" : "dim");
+    if (ok.has(i)) f.onclick = () => elegir(i, t, ext);
+    return f;
+  }));
+  const r = $("jRes"); r.hidden = v.fase === "jugando"; r.replaceChildren();
+  if (v.fase !== "jugando") pintarResultado(v, r);
+  $("jLog").textContent = v.log.join(" · ");
+}
+function elegir(i, t, ext) {
+  if (!ext || ext[0] === ext[1]) return enviar({ t: "jugar", i, lado: "d" });
+  const L = [];
+  if (t.includes(ext[0])) L.push("i"); if (t.includes(ext[1])) L.push("d");
+  if (L.length === 1) return enviar({ t: "jugar", i, lado: L[0] });
+  const e = $("jElegir"); e.hidden = false; e.replaceChildren();
+  for (const l of L) { const b = h("button", "p", l === "i" ? `◀ Izquierda (${ext[0]})` : `Derecha (${ext[1]}) ▶`); b.onclick = () => enviar({ t: "jugar", i, lado: l }); e.append(b); }
+}
+function pintarResultado(v, r) {
+  const res = v.resultado, fp = v.fase === "finPartida";
+  let txt;
+  if (res.ganador === null) txt = "Tranca empatada: nadie suma puntos.";
+  else txt = `${res.motivo === "sale" ? "Se queda sin fichas" : "Tranca: menor suma"} → gana ${etiqueta(v, res.ganador)} (+${res.puntos})`;
+  r.append(h("h3", "", fp ? "🏆 Fin de la partida" : "Fin de la mano"), h("div", "", txt));
+  if (fp) { const mx = Math.max(...v.puntos); r.append(h("div", "", `¡Gana ${etiqueta(v, v.puntos.indexOf(mx))} con ${mx} puntos!`)); }
+  const g = h("div", "reveladas");
+  v.reveladas.forEach((m, i) => { const d = h("div"); d.append(h("b", "", v.nombres[i] + ": ")); m.forEach((t) => d.append(ficha(t, false, 14))); if (!m.length) d.append(h("span", "mut", "sin fichas")); g.append(d); });
+  r.append(g);
+  if (soyHost) { const b = h("button", "p", fp ? "Nueva partida" : "Siguiente mano"); b.onclick = () => enviar({ t: fp ? "otra" : "siguiente" }); r.append(b); }
+  else r.append(h("div", "mut", "Esperando al anfitrión…"));
+}
+
+// ---- Botones ----
+$("crear").onclick = crearSala;
+$("unirse").onclick = unirse;
+$("empezar").onclick = () => enviar({ t: "empezar" });
+const enlace = () => location.href.split("#")[0] + "#" + codigo;
+$("copiar").onclick = async () => { try { await navigator.clipboard.writeText(enlace()); avisoTxt("Enlace copiado"); } catch (e) { avisoTxt(enlace()); } };
+$("compartir").onclick = async () => { try { await navigator.share({ title: "Dominó", text: `Únete a mi sala de dominó (código ${codigo})`, url: enlace() }); } catch (e) { $("copiar").onclick(); } };
+$("nombre").value = lee("nombre");
+if (/^#[A-Za-z]{4}$/.test(location.hash)) { $("cod").value = location.hash.slice(1).toUpperCase(); }
+</script>
+</body>
+</html>
