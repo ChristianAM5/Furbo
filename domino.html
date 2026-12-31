@@ -25,7 +25,9 @@ button:disabled { opacity:.5; }
 .rival.t { outline:3px solid var(--acc); } .rival.off { opacity:.5; }
 .mesa { background:var(--tapete); border-radius:12px; padding:10px; margin:8px 0; min-height:120px; }
 .ext { color:#fff; font-size:.85rem; text-align:center; margin-bottom:6px; }
-.cadena { display:flex; flex-wrap:wrap; gap:3px; justify-content:center; align-items:center; }
+.cadena { position:relative; margin:0 auto; }
+.f.g { position:absolute; box-sizing:border-box; display:flex; border-radius:5px; }
+.f.g .m { width:auto; height:auto; flex:1; min-width:0; min-height:0; }
 .mano { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0; }
 .f { display:inline-flex; background:#fffdf5; border:2px solid #222; border-radius:6px; overflow:hidden; flex:none; --s:28px; }
 .f.v { flex-direction:column; }
@@ -103,8 +105,20 @@ const suma = (m) => m.reduce((s, t) => s + t[0] + t[1], 0);
 const extremos = (G) => (G.cadena.length ? [G.cadena[0][0], G.cadena[G.cadena.length - 1][1]] : null);
 function jugables(G, s) {
   const e = extremos(G), r = [];
-  G.manos[s].forEach((t, i) => { if (!e || t[0] === e[0] || t[1] === e[0] || t[0] === e[1] || t[1] === e[1]) r.push(i); });
+  G.manos[s].forEach((t, i) => {
+    if (!e) { if (!G.obliga || (t[0] === G.obliga[0] && t[1] === G.obliga[1])) r.push(i); } // 1.ª ficha de la partida: la obligada
+    else if (t[0] === e[0] || t[1] === e[0] || t[0] === e[1] || t[1] === e[1]) r.push(i);
+  });
   return r;
+}
+// Quién abre la partida: el que tenga el doble más alto (6-6, si no 5-5...). Sin dobles, la ficha con más puntos
+function abridor(G) {
+  let m = null;
+  G.manos.forEach((mano, s) => mano.forEach((t) => {
+    const clave = t[0] === t[1] ? 100 + t[0] : t[0] + t[1] + Math.max(t[0], t[1]) / 10;
+    if (!m || clave > m.clave) m = { clave, s, t };
+  }));
+  return m;
 }
 function repartir(G) {
   const f = [];
@@ -113,13 +127,14 @@ function repartir(G) {
   const n = G.jugadores.length;
   G.manos = Array.from({ length: n }, (_, i) => f.slice(i * 7, i * 7 + 7));
   G.pila = f.slice(n * 7);
-  G.cadena = []; G.turno = G.abre; G.fase = "jugando"; G.resultado = null;
+  G.cadena = []; G.nIzq = 0; G.obliga = null; G.turno = G.abre; G.fase = "jugando"; G.resultado = null;
 }
 function nuevaPartida(G) {
   const n = G.jugadores.length;
   G.puntos = Array(G.modo === "par" ? 2 : n).fill(0); G.nmano = 1;
-  G.abre = Math.floor(Math.random() * n); repartir(G);
-  G.log = [`Mano 1: abre ${G.jugadores[G.abre].nombre}`]; avanzar(G);
+  G.abre = 0; repartir(G);
+  const m = abridor(G); G.abre = G.turno = m.s; G.obliga = [m.t[0], m.t[1]];
+  G.log = [`Mano 1: abre ${G.jugadores[m.s].nombre} con [${m.t[0]}|${m.t[1]}]`]; avanzar(G);
 }
 function siguienteMano(G) {
   G.nmano++; G.abre = (G.abre + 1) % G.jugadores.length; repartir(G);
@@ -147,7 +162,8 @@ function colocar(G, seat, i, lado) {
   else if (lado === "i") { if (t[1] === e[0]) f = [t[0], t[1]]; else if (t[0] === e[0]) f = [t[1], t[0]]; else return "Esa ficha no encaja ahí"; }
   else { if (t[0] === e[1]) f = [t[0], t[1]]; else if (t[1] === e[1]) f = [t[1], t[0]]; else return "Esa ficha no encaja ahí"; }
   G.manos[seat].splice(i, 1);
-  if (!e || lado === "d") G.cadena.push(f); else G.cadena.unshift(f);
+  if (!e || lado === "d") G.cadena.push(f); else { G.cadena.unshift(f); G.nIzq++; }
+  G.obliga = null;
   G.log.push(`${G.jugadores[seat].nombre} juega [${t[0]}|${t[1]}]`);
   return null;
 }
@@ -177,7 +193,7 @@ function cerrar(G, motivo) {
 function vista(G, seat) {
   const fin = G.fase === "finMano" || G.fase === "finPartida", n = G.jugadores.length;
   return { t: "estado", yo: seat, modo: G.modo, meta: G.meta, fase: G.fase, nombres: G.jugadores.map((j) => j.nombre), conectados: G.jugadores.map((j) => j.conectado),
-    cadena: G.cadena || [], mano: (G.manos && G.manos[seat]) || [], cuentas: (G.manos || []).map((m) => m.length), pila: (G.pila || []).length, turno: G.turno, puntos: G.puntos || [],
+    cadena: G.cadena || [], centro: G.nIzq || 0, obliga: G.obliga || null, mano: (G.manos && G.manos[seat]) || [], cuentas: (G.manos || []).map((m) => m.length), pila: (G.pila || []).length, turno: G.turno, puntos: G.puntos || [],
     nmano: G.nmano || 0, log: (G.log || []).slice(-5), resultado: G.resultado || null, reveladas: fin ? G.manos : null, n };
 }
 // ==FIN MOTOR==
@@ -290,7 +306,46 @@ function pintarSala(v) {
   $("empezar").hidden = !soyHost;
   $("sEspera").textContent = soyHost ? "Cuando estén todos, pulsa «Empezar partida»." : "Esperando a que el anfitrión empiece la partida…";
 }
-let manoIdx = -1;
+// Coloca cada ficha de la cadena en la mesa, girándola según el camino (en casillas: una ficha = 2×1)
+function disponer(v) {
+  const ch = v.cadena, c = v.centro, XL = 6, out = [], dbl = (t) => t[0] === t[1];
+  const c0 = ch[c];
+  out.push({ t: [c0[0], c0[1]], x: 0, y: 0, w: dbl(c0) ? 1 : 2, h: dbl(c0) ? 2 : 1, i: c });
+  const x0 = dbl(c0) ? 0.5 : 1;
+  const brazo = (ts, sx, sy) => {
+    let x = sx * x0, y = 0, dir = sx, ultD = dbl(c0);
+    ts.forEach((T, k) => {
+      const d = dbl(T.t), L = d ? 1 : 2;
+      if (Math.abs(x + dir * L) > XL) { // giro: esta ficha baja (o sube) en vertical desde la última casilla de la fila
+        const top = y + sy * (0.5 + (ultD ? 0.5 : 0)), sig = ts[k + 1];
+        out.push({ t: sy > 0 ? [T.near, T.far] : [T.far, T.near], x: x - dir * 0.5, y: top + sy * L / 2, w: d ? 2 : 1, h: d ? 1 : 2, i: T.i });
+        y = top + sy * L + sy * (0.5 + (sig && dbl(sig.t) ? 0.5 : 0)); dir = -dir; // la fila siguiente vuelve en sentido contrario
+        return;
+      }
+      out.push({ t: dir > 0 ? [T.near, T.far] : [T.far, T.near], x: x + dir * L / 2, y, w: d ? 1 : 2, h: d ? 2 : 1, i: T.i });
+      x += dir * L; ultD = d;
+    });
+  };
+  brazo(ch.slice(c + 1).map((t, k) => ({ t, near: t[0], far: t[1], i: c + 1 + k })), 1, -1); // derecha: sube
+  brazo(ch.slice(0, c).reverse().map((t, k) => ({ t, near: t[1], far: t[0], i: c - 1 - k })), -1, 1); // izquierda: baja
+  return out;
+}
+function pintarCadena(v) {
+  const cont = $("jCadena"); cont.replaceChildren();
+  if (!v.cadena.length) { cont.style.width = cont.style.height = "0px"; return; }
+  const items = disponer(v), u = 28;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+  for (const o of items) { x0 = Math.min(x0, o.x - o.w / 2); x1 = Math.max(x1, o.x + o.w / 2); y0 = Math.min(y0, o.y - o.h / 2); y1 = Math.max(y1, o.y + o.h / 2); }
+  const disp = Math.max((cont.parentElement.clientWidth || 340) - 24, 200), k = Math.min(1, disp / ((x1 - x0) * u));
+  cont.style.width = (x1 - x0) * u * k + "px"; cont.style.height = (y1 - y0) * u * k + "px";
+  const caja = h("div"); caja.style.cssText = `position:relative;width:${(x1 - x0) * u}px;height:${(y1 - y0) * u}px;transform:scale(${k});transform-origin:0 0`;
+  for (const o of items) {
+    const f = h("div", "f g" + (o.h > o.w ? " v" : "") + (o.i === 0 || o.i === v.cadena.length - 1 ? " fin" : ""));
+    f.style.cssText = `left:${(o.x - o.w / 2 - x0) * u}px;top:${(o.y - o.h / 2 - y0) * u}px;width:${o.w * u}px;height:${o.h * u}px`;
+    f.append(mitad(o.t[0]), h("div", "sep"), mitad(o.t[1])); caja.append(f);
+  }
+  cont.append(caja);
+}
 function pintarJuego(v) {
   const miTurno = v.fase === "jugando" && v.turno === v.yo, ext = v.cadena.length ? [v.cadena[0][0], v.cadena[v.cadena.length - 1][1]] : null;
   $("jCab").textContent = `Sala ${v.codigo} · Mano ${v.nmano} · Meta ${v.meta} puntos`;
@@ -298,11 +353,11 @@ function pintarJuego(v) {
   $("jMarcador").textContent = "Marcador: " + equipos.map((i) => `${etiqueta(v, i)} ${v.puntos[i] || 0}`).join("  ·  ");
   $("jRivales").replaceChildren(...v.nombres.map((n, i) => { const d = h("div", "rival" + (v.fase === "jugando" && v.turno === i ? " t" : "") + (v.conectados[i] ? "" : " off"), `${i === v.yo ? "Tú" : n}: ${v.cuentas[i]} fichas`); return d; }));
   $("jExt").textContent = ext ? `◀ ${ext[0]}   ·   ${ext[1]} ▶` + (v.pila ? `   ·   Pila: ${v.pila}` : "") : "La mesa está vacía" + (v.pila ? `   ·   Pila: ${v.pila}` : "");
-  $("jCadena").replaceChildren(...v.cadena.map((t, i) => { const f = ficha(t, t[0] === t[1], 26); if (i === 0 || i === v.cadena.length - 1) f.classList.add("fin"); return f; }));
+  pintarCadena(v);
   $("jTurno").textContent = v.fase !== "jugando" ? "" : miTurno ? "¡Es tu turno!" : `Turno de ${v.nombres[v.turno]}`;
   $("jElegir").hidden = true;
   const ok = new Set();
-  if (miTurno) v.mano.forEach((t, i) => { if (!ext || t.includes(ext[0]) || t.includes(ext[1])) ok.add(i); });
+  if (miTurno) v.mano.forEach((t, i) => { if (ext ? t.includes(ext[0]) || t.includes(ext[1]) : !v.obliga || (t[0] === v.obliga[0] && t[1] === v.obliga[1])) ok.add(i); });
   $("jMano").replaceChildren(...v.mano.map((t, i) => {
     const f = ficha(t, true, 34);
     if (miTurno) f.classList.add(ok.has(i) ? "ok" : "dim");
@@ -339,7 +394,8 @@ function pintarResultado(v, r) {
 $("crear").onclick = crearSala;
 $("unirse").onclick = unirse;
 $("empezar").onclick = () => enviar({ t: "empezar" });
-const enlace = () => location.href.split("#")[0] + "#" + codigo;
+// Dentro de la página principal el enlace abre la web de fútbol directamente en la pestaña Dominó con la sala
+const enlace = () => { try { if (parent !== window) return parent.location.href.split("#")[0].split("?")[0] + "?sala=" + codigo + "#/domino"; } catch (e) {} return location.href.split("#")[0] + "#" + codigo; };
 $("copiar").onclick = async () => { try { await navigator.clipboard.writeText(enlace()); avisoTxt("Enlace copiado"); } catch (e) { avisoTxt(enlace()); } };
 $("compartir").onclick = async () => { try { await navigator.share({ title: "Dominó", text: `Únete a mi sala de dominó (código ${codigo})`, url: enlace() }); } catch (e) { $("copiar").onclick(); } };
 $("nombre").value = lee("nombre");

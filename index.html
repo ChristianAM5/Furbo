@@ -35,7 +35,7 @@ input[type=search] { flex:1; min-width:0; }
 .supl { font-size:.8rem; color:var(--mut); margin:4px 0; }
 [hidden] { display:none !important; }
 #vJuego iframe { width:100%; height:calc(100dvh - 120px); min-height:600px; border:0; border-radius:10px; }
-.tabs { display:flex; gap:8px; margin-bottom:8px; }
+.tabs { display:flex; gap:6px; margin-bottom:8px; flex-wrap:wrap; } .tabs button { padding:8px 10px; }
 .tabs button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
 h2 { font-size:1.1rem; margin:8px 0; }
 .item { display:block; background:var(--card); border-radius:8px; padding:12px; margin-bottom:4px; color:inherit; text-decoration:none; font-weight:600; }
@@ -61,7 +61,7 @@ h2 { font-size:1.1rem; margin:8px 0; }
 <body>
 <main>
   <h1>⚽ Fútbol hoy</h1>
-  <nav class="tabs"><button id="tPartidos" class="on">Partidos</button><button id="tLigas">Ligas</button><button id="tJuego">Juego</button></nav>
+  <nav class="tabs"><button id="tPartidos" class="on">Partidos</button><button id="tLigas">Ligas</button><button id="tJuego">Suika</button><button id="tDomino">Dominó</button><button id="tParchis">Parchís</button></nav>
   <section id="vPartidos">
   <div class="barra">
     <button id="ant">◀</button><span class="fecha" id="fecha"></span><button id="sig">▶</button>
@@ -334,18 +334,26 @@ const ligasCache = {};
 const zonaClase = (z) => !z ? "" : /relegat/i.test(z) ? "desc" : /champions/i.test(z) ? "cl" : /europa league/i.test(z) ? "el" : /conference/i.test(z) ? "co" : /promotion/i.test(z) ? "asc" : "";
 const enlace = (cls, txt, href) => { const a = h("a", cls, txt); a.href = href; return a; };
 
+// Juegos: ruta → [id del botón, archivo, título]. Cada uno se carga solo la primera vez que se abre.
+const JUEGOS = { juego: ["tJuego", "juego.html", "Suika"], domino: ["tDomino", "domino.html", "Dominó"], parchis: ["tParchis", "parchis.html", "Parchís"] };
+
 function ruta() {
   const p = location.hash.replace(/^#\/?/, "").split("/"); // ["liga","140","equipo","541"]
-  const enLigas = p[0] === "ligas" || p[0] === "liga", enJuego = p[0] === "juego";
+  const enLigas = p[0] === "ligas" || p[0] === "liga", enJuego = !!JUEGOS[p[0]];
   document.getElementById("vPartidos").hidden = enLigas || enJuego;
   document.getElementById("vLigas").hidden = !enLigas;
   document.getElementById("vJuego").hidden = !enJuego;
   document.getElementById("tPartidos").classList.toggle("on", !enLigas && !enJuego);
   document.getElementById("tLigas").classList.toggle("on", enLigas);
-  document.getElementById("tJuego").classList.toggle("on", enJuego);
+  for (const k in JUEGOS) document.getElementById(JUEGOS[k][0]).classList.toggle("on", p[0] === k);
   if (enJuego) {
     const j = document.getElementById("vJuego");
-    if (!j.firstChild) { const f = document.createElement("iframe"); f.src = "juego.html"; f.title = "Juego"; j.append(f); } // se carga solo la primera vez
+    const sala = (location.search.match(/[?&]sala=([A-Za-z]{4})/) || [])[1]; // enlace de sala de dominó
+    for (const k in JUEGOS) {
+      let f = document.getElementById("if_" + k);
+      if (!f && p[0] === k) { f = document.createElement("iframe"); f.id = "if_" + k; f.title = JUEGOS[k][2]; f.allow = "clipboard-write; web-share"; f.src = JUEGOS[k][1] + (k === "domino" && sala ? "#" + sala.toUpperCase() : ""); j.append(f); }
+      if (f) f.hidden = p[0] !== k;
+    }
     return;
   }
   if (!enLigas) return;
@@ -429,6 +437,8 @@ window.addEventListener("hashchange", ruta);
 document.getElementById("tPartidos").onclick = () => { location.hash = "#/"; };
 document.getElementById("tLigas").onclick = () => { location.hash = "#/ligas"; };
 document.getElementById("tJuego").onclick = () => { location.hash = "#/juego"; };
+document.getElementById("tDomino").onclick = () => { location.hash = "#/domino"; };
+document.getElementById("tParchis").onclick = () => { location.hash = "#/parchis"; };
 document.getElementById("ant").onclick = () => mover(-1);
 document.getElementById("sig").onclick = () => mover(1);
 document.getElementById("filtro").oninput = pintar;
