@@ -351,7 +351,7 @@ function ruta() {
     const sala = (location.search.match(/[?&]sala=([A-Za-z]{4})/) || [])[1]; // enlace de sala de dominó
     for (const k in JUEGOS) {
       let f = document.getElementById("if_" + k);
-      if (!f && p[0] === k) { f = document.createElement("iframe"); f.id = "if_" + k; f.title = JUEGOS[k][2]; f.allow = "clipboard-write; web-share"; f.src = JUEGOS[k][1] + (k === "domino" && sala ? "#" + sala.toUpperCase() : ""); j.append(f); }
+      if (!f && p[0] === k) { f = document.createElement("iframe"); f.id = "if_" + k; f.title = JUEGOS[k][2]; f.allow = "clipboard-write; web-share"; f.src = JUEGOS[k][1] + (k !== "juego" && sala ? "#" + sala.toUpperCase() : ""); j.append(f); }
       if (f) f.hidden = p[0] !== k;
     }
     return;
